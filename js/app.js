@@ -15,7 +15,7 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=1';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=2';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=3';
 import { redactImage } from './image-redact.js?v=2';
 
@@ -1308,7 +1308,20 @@ class ClinicalGeneticsWorkspace {
         sci.gnomad?.globalAF || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
       } — ${this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || ''}`;
     }
-    if (structEl) {
+    if (structEl && Array.isArray(sci.omim) && sci.omim.length) {
+      // OMIM (live: Ensembl MIM morbid + Monarch inheritance) — links only for validated 6-digit MIM numbers
+      const pl = this.lang === 'pl';
+      const link = (mim, prefix) => (/^\d{6}$/.test(String(mim)) ? `<a href="https://omim.org/entry/${mim}" target="_blank" rel="noopener">${prefix}${mim}</a>` : '');
+      structEl.innerHTML = sci.omim
+        .map((r) => {
+          const head = `<strong>OMIM ${r.gene}${r.geneMim ? ` (${link(r.geneMim, '*')})` : ''}:</strong> `;
+          if (!r.phenotypes?.length) return head + (pl ? 'brak chorób przypisanych do genu' : 'no diseases linked to this gene');
+          return head + r.phenotypes
+            .map((ph) => `${ph.name} (${link(ph.mim, '#')})${(pl ? ph.inheritancePl : ph.inheritanceEn) ? ` — ${pl ? 'dziedziczenie' : 'inheritance'}: ${pl ? ph.inheritancePl : ph.inheritanceEn}` : ''}`)
+            .join('; ');
+        })
+        .join('<br>');
+    } else if (structEl) {
       structEl.innerHTML = `<strong>UniProt ${sci.structural3D?.uniprot || v.uniprotId || '—'} (${
         sci.structural3D?.alphafoldModel || 'AlphaFold 3D'
       }):</strong> ${

@@ -17,6 +17,7 @@ const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
 const GNOMAD = 'https://gnomad.broadinstitute.org/api';
+const MONARCH = 'https://api-v3.monarchinitiative.org/v3/api';
 
 async function getJson(url, opts = {}, timeoutMs = 15000, attempt = 0) {
   const ctl = new AbortController();
@@ -254,14 +255,98 @@ async function lookupCnv(t, progress) {
   return out;
 }
 
+/* ---------------- OMIM (gene → disease, inheritance) — no API key ----------------
+ * Ensembl phenotype/gene (source "MIM morbid")  → OMIM phenotypes with #MIM numbers
+ * NCBI Entrez db=omim                            → the gene's own *MIM number
+ * Monarch Initiative (OMIM → MONDO → HPO)        → mode of inheritance per disease
+ */
+const INHERITANCE_PL = {
+  'Autosomal recessive inheritance': 'autosomalne recesywne (AR)',
+  'Autosomal dominant inheritance': 'autosomalne dominujące (AD)',
+  'X-linked recessive inheritance': 'sprzężone z X recesywne (XLR)',
+  'X-linked dominant inheritance': 'sprzężone z X dominujące (XLD)',
+  'X-linked inheritance': 'sprzężone z X (XL)',
+  'Y-linked inheritance': 'sprzężone z Y',
+  'Digenic inheritance': 'digeniczne',
+  'Mitochondrial inheritance': 'mitochondrialne',
+  'Multifactorial inheritance': 'wieloczynnikowe',
+  'Somatic mutation': 'mutacja somatyczna',
+  'Semidominant inheritance': 'semidominujące',
+  'Oligogenic inheritance': 'oligogeniczne'
+};
+async function omimInheritance(mim) {
+  try {
+    const s = await getJson(`${MONARCH}/search?q=OMIM:${mim}&limit=1`);
+    const mondo = s.items?.[0]?.id;
+    if (!mondo) return null;
+    const e = await getJson(`${MONARCH}/entity/${mondo}`);
+    const name = e.inheritance?.name;
+    return name ? { en: name, pl: INHERITANCE_PL[name] || name, mondo } : { en: '', pl: '', mondo };
+  } catch (err) {
+    return null;
+  }
+}
+async function lookupOmim(genes, progress) {
+  progress('OMIM');
+  const out = [];
+  for (const gene of genes.slice(0, 4)) {
+    const row = { gene, geneMim: '', phenotypes: [] };
+    try {
+      const ph = await getJson(`${ENS38}/phenotype/gene/homo_sapiens/${encodeURIComponent(gene)}?content-type=application/json`);
+      const seen = new Set();
+      for (const x of Array.isArray(ph) ? ph : []) {
+        const mim = x.attributes?.external_id;
+        if (!/MIM morbid/i.test(x.source || '') || !/^\d{6}$/.test(mim || '') || seen.has(mim)) continue;
+        seen.add(mim);
+        row.phenotypes.push({ mim, name: x.description || '' });
+      }
+    } catch (e) {
+      row.error = String(e.message || e);
+    }
+    try {
+      const g = await clinvarSearchDb('omim', `${gene}[gene symbol]`);
+      row.geneMim = g[0] || '';
+    } catch (e) {
+      /* gene MIM optional */
+    }
+    row.phenotypes = row.phenotypes.slice(0, 6);
+    out.push(row);
+  }
+  // inheritance, at most 8 diseases in total
+  const all = out.flatMap((r) => r.phenotypes).slice(0, 8);
+  await Promise.all(all.map(async (p) => { p.inheritance = await omimInheritance(p.mim); }));
+  return out;
+}
+async function clinvarSearchDb(db, term) {
+  const j = await getJson(`${EUTILS}/esearch.fcgi?db=${db}&retmode=json&retmax=3&term=${encodeURIComponent(term)}`);
+  return j.esearchresult?.idlist || [];
+}
+
 /* ---------------- public API ---------------- */
 export async function liveLookup(c, onProgress = () => {}) {
   const t = parseTarget(c);
   const checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
   try {
-    if (t.hgvsC && (t.genes.length || t.nm)) return { checkedAt, ...(await lookupSmallVariant(t, onProgress)) };
-    if (t.cnv && t.cnv.end > t.cnv.start) return { checkedAt, ...(await lookupCnv(t, onProgress)) };
-    return { checkedAt, kind: 'none', note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
+    let res;
+    if (t.hgvsC && (t.genes.length || t.nm)) res = await lookupSmallVariant(t, onProgress);
+    else if (t.cnv && t.cnv.end > t.cnv.start) res = await lookupCnv(t, onProgress);
+    else res = { kind: 'none', note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
+    // OMIM for the genes involved: VEP gene (small), report genes in the region (CNV), else genes named in the text
+    let omimGenes = [];
+    if (res.kind === 'small') omimGenes = [res.vep?.gene || t.genes[0]].filter(Boolean);
+    else if (res.kind === 'cnv') {
+      const inRegion = res.genes?.[res.assembly] || [];
+      omimGenes = t.genes.filter((g) => inRegion.some((x) => x === g || x.split('-').includes(g)));
+      if (!omimGenes.length) omimGenes = inRegion.filter((g) => /^[A-Z][A-Z0-9]+$/.test(g)).slice(0, 4);
+    } else omimGenes = t.genes;
+    if (omimGenes.length) {
+      try {
+        res.omim = await lookupOmim([...new Set(omimGenes)], onProgress);
+      } catch (e) {
+        res.omimError = String(e.message || e);
+      }
+    }
+    return { checkedAt, ...res };
   } catch (e) {
     return { checkedAt, kind: 'error', error: String(e.message || e) };
   }
@@ -407,6 +492,21 @@ export function applyLiveData(c, live) {
     sources.push({ db: 'Bazy danych', version: '—', id: '—', status: `Błąd połączenia (${live.error}) — do weryfikacji` });
   }
 
+  if (Array.isArray(live.omim)) {
+    c.scienceAnalysis.omim = live.omim.map((r) => ({
+      gene: r.gene,
+      geneMim: r.geneMim,
+      phenotypes: r.phenotypes.map((p) => ({ mim: p.mim, name: p.name, inheritancePl: p.inheritance?.pl || '', inheritanceEn: p.inheritance?.en || '' }))
+    }));
+    for (const r of live.omim) {
+      if (!r.phenotypes.length) {
+        sources.push({ db: 'OMIM', version: 'Ensembl / NCBI', id: r.geneMim ? `*${r.geneMim} ${r.gene}` : r.gene, status: r.error ? 'Błąd zapytania — do weryfikacji' : 'Brak chorób przypisanych do genu w OMIM' });
+      }
+      for (const p of r.phenotypes) {
+        sources.push({ db: 'OMIM', version: r.gene, id: `#${p.mim}`, status: `${p.name}${p.inheritance?.pl ? ` • ${p.inheritance.pl}` : ''}` });
+      }
+    }
+  }
   sources.push({ db: 'ACMG/AMP', version: '—', id: '—', status: 'Nie oceniano automatycznie — klasyfikacja z wyniku laboratorium' });
   c.integrityAndProvenance.sources = sources;
   if (notes.length) {
