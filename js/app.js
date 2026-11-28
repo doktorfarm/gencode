@@ -16,7 +16,8 @@ const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
 import { liveLookup, applyLiveData } from './live-lookup.js?v=1';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=1';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=3';
+import { redactImage } from './image-redact.js?v=2';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 const SESSION_STORAGE_KEY = 'gencode_session_v1';
@@ -854,11 +855,58 @@ class ClinicalGeneticsWorkspace {
         }`;
       }
     } else {
-      this.uploadedImageBase64 = res.base64;
-      this.uploadedImageMimeType = res.mime;
+      // Photo / scan: OCR locally and black out PESEL + personal-data lines before anything is sent anywhere
       if (textarea) textarea.value = '';
-      if (preview && res.previewUrl) { preview.src = res.previewUrl; preview.classList.remove('hidden'); }
-      if (info) info.textContent = `${file.name}: ${res.source === 'pdf-scan' ? (L ? 'skan PDF (bez warstwy tekstowej)' : 'scanned PDF (no text layer)') : (L ? 'zdjęcie' : 'image')}`;
+      const kind = res.source === 'pdf-scan' ? (L ? 'skan PDF' : 'scanned PDF') : (L ? 'zdjęcie' : 'photo');
+      let red;
+      try {
+        red = await redactImage(res, (status, p) => {
+          if (info) info.textContent = `${file.name} (${kind}): ${L ? 'szukanie PESEL i danych osobowych na obrazie' : 'finding PESEL and personal data'}… ${Math.round((p || 0) * 100)}%`;
+        });
+      } catch (e) {
+        console.error('image redaction', e);
+        if (errEl) {
+          errEl.textContent = L
+            ? 'Nie udało się automatycznie zamalować danych osobowych na obrazie — analiza wstrzymana. Wgraj PDF albo wklej tekst.'
+            : 'Could not black out personal data on the image — analysis stopped. Upload a PDF or paste the text.';
+          errEl.hidden = false;
+        }
+        if (info) info.textContent = '';
+        return;
+      }
+      if (preview) { preview.src = red.previewUrl; preview.classList.remove('hidden'); }
+      const code = (document.getElementById('ai-code-input')?.value || '').trim();
+      const n = red.covered;
+      const plPlural = n === 1 ? 'miejsce' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'miejsca' : 'miejsc';
+      const covered = L ? `zamalowano ${n} ${plPlural}` : `${n} area(s) blacked out`;
+      if (code) {
+        // keep only the redacted image; wait for an explicit click before it goes to the AI
+        this.uploadedImageBase64 = red.base64;
+        this.uploadedImageMimeType = red.mime;
+        if (info) {
+          info.textContent = L
+            ? `${file.name}: ${covered} (PESEL / dane osobowe). Sprawdź podgląd poniżej — dopiero po kliknięciu „Wyślij do analizy AI” zamalowany obraz zostanie wysłany.`
+            : `${file.name}: ${covered}. Check the preview below — the blacked-out image is sent only after you click “Send to AI analysis”.`;
+        }
+        if (label) label.textContent = L ? 'Wyślij do analizy AI' : 'Send to AI analysis';
+        if (red.covered === 0 && errEl) {
+          errEl.textContent = L
+            ? 'Nie znaleziono na obrazie PESEL ani danych osobowych. Jeśli są widoczne na podglądzie, nie wysyłaj — przytnij zdjęcie albo wgraj PDF.'
+            : 'No PESEL or personal data found. If they are visible in the preview, do not send — crop the photo or upload a PDF.';
+          errEl.hidden = false;
+        }
+        return;
+      }
+      // no AI code: use the (redacted) OCR text for the local analysis
+      if (!red.text || red.text.replace(/\s/g, '').length < 20) {
+        if (errEl) {
+          errEl.textContent = L ? 'Nie udało się odczytać tekstu ze zdjęcia. Zrób ostrzejsze zdjęcie, wgraj PDF albo wpisz kod AI.' : 'Could not read text from the photo. Take a sharper photo, upload a PDF or enter an AI code.';
+          errEl.hidden = false;
+        }
+        return;
+      }
+      if (textarea) textarea.value = red.text;
+      if (info) info.textContent = `${file.name}: ${L ? 'odczytano tekst ze zdjęcia (OCR' : 'text read from the photo (OCR'}, ${L ? 'pewność' : 'confidence'} ${red.confidence}%) • ${covered}`;
     }
     if (label) label.textContent = L ? 'Analizowanie…' : 'Analysing…';
     await this.handleAnalyzeCustomCase();

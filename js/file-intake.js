@@ -115,7 +115,7 @@ export async function readCaseFile(file, onProgress) {
  */
 export function redactPersonalData(text) {
   const LABEL =
-    /^(\s*(?:imi\s?[eę]\s*(?:i\s*nazwisko)?|nazwisko|pacjent(?:ka)?|osoba\s+badana|pesel|adres(?:\s+zamieszkania)?|data\s+urodzenia|ur\.|tel(?:efon)?\.?|e-?mail|nr\s+(?:karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(?:karty|historii)|lekarz\s+zlecaj[aą]cy)\s*[:\-–]\s*)(.+)$/gim;
+    /^(\s*(?:imi\s?[eę]\s*(?:i\s*nazwisko)?|nazwisko|pacjent(?:ka)?|osoba\s+badana|pesel|adres(?:\s+zamieszkania)?|data\s+urodzenia|ur\.|tel(?:efon)?\.?|e-?mail|kontakt|nr\s+(?:karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(?:karty|historii)|lekarz\s+zlecaj[aą]cy)\s*[:\-–]\s*)(.+)$/gim;
   let removed = 0;
   let out = String(text || '').replace(LABEL, (m, label) => {
     removed++;
@@ -125,7 +125,7 @@ export function redactPersonalData(text) {
     removed++;
     return '[PESEL usunięty]';
   });
-  out = out.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, () => {
+  out = out.replace(/[\w.+-]+[@©®][\w-]+\.[\w.]+/g, () => {
     removed++;
     return '[e-mail usunięty]';
   });
