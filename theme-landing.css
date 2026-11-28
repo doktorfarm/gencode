@@ -691,3 +691,9 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 
 /* file drop zone first in the add-case dialog */
 .modal-grid > div:last-child { order: -1; }
+
+/* OMIM clinical synopsis (via GenCode worker) */
+.gc-omim-synopsis { margin: 6px 0 8px; font-size: 0.8rem; }
+.gc-omim-synopsis summary { cursor: pointer; font-weight: 700; color: var(--brand-primary, #5B4BF0); }
+.gc-omim-synopsis ul { margin: 6px 0; padding-left: 18px; line-height: 1.5; }
+.gc-omim-synopsis small { color: var(--text-muted); }

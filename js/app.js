@@ -15,7 +15,7 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=2';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=3';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=3';
 import { redactImage } from './image-redact.js?v=2';
 
@@ -1316,8 +1316,18 @@ class ClinicalGeneticsWorkspace {
         .map((r) => {
           const head = `<strong>OMIM ${r.gene}${r.geneMim ? ` (${link(r.geneMim, '*')})` : ''}:</strong> `;
           if (!r.phenotypes?.length) return head + (pl ? 'brak chorób przypisanych do genu' : 'no diseases linked to this gene');
+          const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
           return head + r.phenotypes
-            .map((ph) => `${ph.name} (${link(ph.mim, '#')})${(pl ? ph.inheritancePl : ph.inheritanceEn) ? ` — ${pl ? 'dziedziczenie' : 'inheritance'}: ${pl ? ph.inheritancePl : ph.inheritanceEn}` : ''}`)
+            .map((ph) => {
+              const inh = pl ? ph.inheritancePl : ph.inheritanceEn;
+              let line = `${esc(ph.name)} (${link(ph.mim, '#')})${inh ? ` — ${pl ? 'dziedziczenie' : 'inheritance'}: ${esc(inh)}${ph.inheritanceSource ? ` <small>(${esc(ph.inheritanceSource)})</small>` : ''}` : ''}`;
+              if (Array.isArray(ph.synopsis) && ph.synopsis.length) {
+                line += `<details class="gc-omim-synopsis"><summary>${pl ? 'Opis kliniczny OMIM' : 'OMIM clinical synopsis'}${ph.onset?.length ? ` • ${esc(ph.onset.join('; '))}` : ''}</summary><ul>${ph.synopsis
+                  .map((sec) => `<li><strong>${esc(sec.section)}:</strong> ${esc((sec.items || []).join('; '))}</li>`)
+                  .join('')}</ul><small>© OMIM® — Johns Hopkins University. ${pl ? 'Źródło' : 'Source'}: ${link(ph.mim, '#')}</small></details>`;
+              }
+              return line;
+            })
             .join('; ');
         })
         .join('<br>');

@@ -13,9 +13,30 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
+import { OMIM_PROXY_URL } from './ai-config.js?v=2';
+
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
-const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+const EUTILS_DIRECT = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+let EUTILS = EUTILS_DIRECT;
+
+/* Optional GenCode worker (OMIM clinical synopsis + NCBI with API key). Checked once per page load. */
+let proxyPromise = null;
+function proxyState() {
+  if (!OMIM_PROXY_URL) return Promise.resolve(null);
+  if (!proxyPromise) {
+    proxyPromise = getJson(`${OMIM_PROXY_URL.replace(/\/$/, '')}/health`, {}, 4000)
+      .then((h) => {
+        if (h && typeof h.omim === 'boolean') {
+          EUTILS = `${OMIM_PROXY_URL.replace(/\/$/, '')}/ncbi`; // NCBI through the worker (higher rate limit with its key)
+          return h;
+        }
+        return null;
+      })
+      .catch(() => null);
+  }
+  return proxyPromise;
+}
 const GNOMAD = 'https://gnomad.broadinstitute.org/api';
 const MONARCH = 'https://api-v3.monarchinitiative.org/v3/api';
 
@@ -272,7 +293,16 @@ const INHERITANCE_PL = {
   'Multifactorial inheritance': 'wieloczynnikowe',
   'Somatic mutation': 'mutacja somatyczna',
   'Semidominant inheritance': 'semidominujące',
-  'Oligogenic inheritance': 'oligogeniczne'
+  'Oligogenic inheritance': 'oligogeniczne',
+  'Autosomal recessive': 'autosomalne recesywne (AR)',
+  'Autosomal dominant': 'autosomalne dominujące (AD)',
+  'X-linked recessive': 'sprzężone z X recesywne (XLR)',
+  'X-linked dominant': 'sprzężone z X dominujące (XLD)',
+  'X-linked': 'sprzężone z X (XL)',
+  'Digenic recessive': 'digeniczne recesywne',
+  'Digenic dominant': 'digeniczne dominujące',
+  'Isolated cases': 'przypadki sporadyczne',
+  'Somatic mosaicism': 'mozaikowatość somatyczna'
 };
 async function omimInheritance(mim) {
   try {
@@ -317,6 +347,32 @@ async function lookupOmim(genes, progress) {
   await Promise.all(all.map(async (p) => { p.inheritance = await omimInheritance(p.mim); }));
   return out;
 }
+/** Clinical synopsis + OMIM's own inheritance through the GenCode worker (OMIM API key stays on the server). */
+async function addOmimSynopsis(omim, progress) {
+  const mims = [...new Set(omim.flatMap((r) => r.phenotypes.map((p) => p.mim)))].slice(0, 20);
+  if (!mims.length) return;
+  progress('OMIM — opis kliniczny');
+  try {
+    const list = await getJson(`${OMIM_PROXY_URL.replace(/\/$/, '')}/omim?mim=${mims.join(',')}`, {}, 12000);
+    if (!Array.isArray(list)) return;
+    const byMim = Object.fromEntries(list.map((e) => [e.mim, e]));
+    for (const r of omim) {
+      for (const p of r.phenotypes) {
+        const e = byMim[p.mim];
+        if (!e) continue;
+        p.synopsis = (e.synopsis || []).slice(0, 25).map((s) => ({ section: String(s.section).slice(0, 80), items: (s.items || []).slice(0, 15).map((i) => String(i).slice(0, 200)) }));
+        p.onset = (e.onset || []).slice(0, 3);
+        if (e.inheritance?.length) {
+          const en = e.inheritance.join('; ');
+          p.inheritance = { en, pl: e.inheritance.map((x) => INHERITANCE_PL[`${x} inheritance`] || INHERITANCE_PL[x] || x).join('; '), source: 'OMIM' };
+        }
+      }
+    }
+  } catch (e) {
+    /* synopsis is optional */
+  }
+}
+
 async function clinvarSearchDb(db, term) {
   const j = await getJson(`${EUTILS}/esearch.fcgi?db=${db}&retmode=json&retmax=3&term=${encodeURIComponent(term)}`);
   return j.esearchresult?.idlist || [];
@@ -325,6 +381,7 @@ async function clinvarSearchDb(db, term) {
 /* ---------------- public API ---------------- */
 export async function liveLookup(c, onProgress = () => {}) {
   const t = parseTarget(c);
+  const proxy = await proxyState();
   const checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
   try {
     let res;
@@ -342,6 +399,7 @@ export async function liveLookup(c, onProgress = () => {}) {
     if (omimGenes.length) {
       try {
         res.omim = await lookupOmim([...new Set(omimGenes)], onProgress);
+        if (proxy?.omim) await addOmimSynopsis(res.omim, onProgress);
       } catch (e) {
         res.omimError = String(e.message || e);
       }
@@ -496,7 +554,15 @@ export function applyLiveData(c, live) {
     c.scienceAnalysis.omim = live.omim.map((r) => ({
       gene: r.gene,
       geneMim: r.geneMim,
-      phenotypes: r.phenotypes.map((p) => ({ mim: p.mim, name: p.name, inheritancePl: p.inheritance?.pl || '', inheritanceEn: p.inheritance?.en || '' }))
+      phenotypes: r.phenotypes.map((p) => ({
+        mim: p.mim,
+        name: p.name,
+        inheritancePl: p.inheritance?.pl || '',
+        inheritanceEn: p.inheritance?.en || '',
+        inheritanceSource: p.inheritance?.source || (p.inheritance ? 'Monarch/HPO' : ''),
+        onset: p.onset || [],
+        synopsis: p.synopsis || []
+      }))
     }));
     for (const r of live.omim) {
       if (!r.phenotypes.length) {
