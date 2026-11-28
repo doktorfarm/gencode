@@ -6,10 +6,10 @@
  *   OMIM_API_KEY   – required for /omim   (https://omim.org/api)
  *   NCBI_API_KEY   – optional for /ncbi   (https://www.ncbi.nlm.nih.gov/account/ → API Key Management)
  * Optional plain variable:
- *   ALLOWED_ORIGINS – comma-separated list; default: https://doktorfarm.github.io
+ *   ALLOWED_ORIGINS – comma-separated list added to the defaults (https://doktorfarm.github.io, https://gencode.pages.dev)
  *
  * Endpoints
- *   GET /health                         → { omim: true|false, ncbi: true|false }
+ *   GET /health                         → { omim, ncbi, allowed } — allowed: may this page use the data endpoints?
  *   GET /omim?mim=237450,219700         → [{ mim, title, inheritance, onset, synopsis: [{ section, items[] }] }]
  *   GET /ncbi/esearch.fcgi?db=clinvar&… → pass-through to NCBI E-utilities (db: clinvar | omim | gene | medgen)
  *   GET /ncbi/esummary.fcgi?db=clinvar&…
@@ -17,7 +17,7 @@
  * Responses are cached at the Cloudflare edge (OMIM 7 days, NCBI 1 day) to stay well inside OMIM/NCBI limits.
  */
 
-const DEFAULT_ORIGINS = ['https://doktorfarm.github.io'];
+const DEFAULT_ORIGINS = ['https://doktorfarm.github.io', 'https://gencode.pages.dev'];
 const OMIM_TTL = 7 * 24 * 3600;
 const NCBI_TTL = 24 * 3600;
 const NCBI_DBS = new Set(['clinvar', 'omim', 'gene', 'medgen']);
@@ -135,7 +135,7 @@ export default {
     }
     if (request.method !== 'GET') return json({ error: 'method' }, 405, okOrigin ? origin : null);
     if (url.pathname === '/health') {
-      return json({ omim: Boolean(env.OMIM_API_KEY), ncbi: Boolean(env.NCBI_API_KEY) }, 200, okOrigin ? origin : null);
+      return json({ omim: Boolean(env.OMIM_API_KEY), ncbi: Boolean(env.NCBI_API_KEY), allowed: okOrigin }, 200, okOrigin ? origin : origin || null);
     }
     // Data endpoints answer only to the GenCode website (and localhost for development)
     if (!okOrigin) return json({ error: 'origin_not_allowed' }, 403, null);

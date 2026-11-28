@@ -102,7 +102,7 @@ export async function readCaseFile(file, onProgress) {
   if (type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|gif)$/.test(name)) {
     const buf = await file.arrayBuffer();
     const mime = type || 'image/jpeg';
-    return { kind: 'image', base64: toBase64(buf), mime, previewUrl: URL.createObjectURL(file), source: 'image' };
+    return { kind: 'image', base64: toBase64(buf), mime, source: 'image' };
   }
 
   if (/\.(docx?|odt|rtf)$/.test(name)) throw new Error('word');
@@ -115,13 +115,19 @@ export async function readCaseFile(file, onProgress) {
  */
 export function redactPersonalData(text) {
   const LABEL =
-    /^(\s*(?:imi\s?[eę]\s*(?:i\s*nazwisko)?|nazwisko|pacjent(?:ka)?|osoba\s+badana|pesel|adres(?:\s+zamieszkania)?|data\s+urodzenia|ur\.|tel(?:efon)?\.?|e-?mail|kontakt|nr\s+(?:karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(?:karty|historii)|lekarz\s+zlecaj[aą]cy)\s*[:\-–]\s*)(.+)$/gim;
+    /^(\s*(?:imi\s?[eę]\s*(?:i\s*nazwisko)?|nazwisko|(?:pacjent(?:ka)?|osoba\s+badana)(?=\s*:)|pesel|adres(?:\s+zamieszkania)?|data\s+urodzenia|ur\.|tel(?:efon)?\.?|e-?mail|kontakt|nr\s+(?:karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(?:karty|historii)|lekarz\s+zlecaj[aą]cy)\s*[:\-–]\s*)(.+)$/gim;
   let removed = 0;
   let out = String(text || '').replace(LABEL, (m, label) => {
     removed++;
     return `${label}[usunięto]`;
   });
   out = out.replace(/\b\d{11}\b/g, () => {
+    removed++;
+    return '[PESEL usunięty]';
+  });
+  // OCR text: 11 characters with at least 8 digits and the rest look-alikes (O→0, l/I→1, S→5, B→8)
+  out = out.replace(/(?<![\w])[0-9OoDQlIi|SsBZz]{11}(?![\w])/g, (m) => {
+    if ((m.match(/\d/g) || []).length < 8) return m;
     removed++;
     return '[PESEL usunięty]';
   });

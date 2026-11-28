@@ -212,7 +212,9 @@ function analyzeOfflineGeneralGenetics({ text }) {
   const coordMatch = input.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–-]\s*([\d\s.,]+\d)/i);
   const sizeMatch = input.match(/(\d+(?:[.,]\d+)?)\s*(kb|Mb|pz|bp)\b/i);
   const zygMatch = input.match(/(?<![\p{L}])(homozygot|heterozygot|hemizygot|compound heterozyg|złożon\p{L}* heterozyg)\p{L}*/iu);
-  const isNegative = /nie\s+(?:znaleziono|stwierdzono|wykryto|zidentyfikowano)\s+(?:\S+\s+){0,4}(?:wariant|zmian|mutacj)|wynik\s+(?:prawidłowy|ujemny)|no\s+pathogenic/i.test(input);
+  const isNegativeText = /nie\s+(?:znaleziono|stwierdzono|wykryto|zidentyfikowano)\s+(?:\S+\s+){0,4}(?:wariant|zmian|mutacj)|wynik\s+(?:prawidłowy|ujemny)|no\s+pathogenic/i.test(input);
+  // only warn about a possibly negative result when nothing positive (c. notation or CNV) was found
+  const isNegative = isNegativeText && !hgvsCMatch && !cnvMatch;
   const probandSex = /\b(pacjentk|kobiet|dziewczyn|córk|probantk|patient is female|woman|girl)/i.test(input)
     ? "F"
     : /\b(pacjent\b|pacjenta\b|pacjentem\b|mężczyzn|chłop|syn\b|probant\b|male\b|man\b|boy\b)/i.test(input) ? "M" : "F";
@@ -225,7 +227,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
   const geneHits = [];
   const addGene = (g, idx) => { const G = g.toUpperCase(); if (!STOP.has(G) && /\d|^[A-Z]{3,}$/.test(G) && !geneHits.some((h) => h.g === G)) geneHits.push({ g: G, idx }); };
   for (const m of input.matchAll(/\b(BRCA1|BRCA2|CFTR|SMN1|PAH|FBN1|MYH7|MLH1|MSH2|MSH6|PMS2|TP53|APC|HTT|DMD|FMR1|COL1A1|NF1|TSC1|TSC2|RET|LDLR|HBB|GJB2|MECP2)\b/gi)) addGene(m[1], m.index);
-  for (const m of input.matchAll(/\bgen(?:u|ie|e|y|ów|ach)?\b[\s:–-]+((?:[A-Z][A-Z0-9-]{1,11}(?:\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+)?)+)/g)) {
+  for (const m of input.matchAll(/\b(?:[Gg]en(?:u|ie|e|y|ów|ach)?|[Pp]anel\w*(?:\s+gen\w*)?)\b[\s:–-]+((?:[A-Z][A-Z0-9-]{1,11}(?:\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+)?)+)/g)) {
     for (const g of m[1].split(/\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+/)) if (/^[A-Z][A-Z0-9-]{1,11}$/.test(g)) addGene(g, m.index);
   }
   for (const m of input.matchAll(/\b([A-Z][A-Z0-9-]{1,11}):\s?(?:NM_|c\.)/g)) addGene(m[1], m.index);

@@ -27,7 +27,8 @@ function proxyState() {
   if (!proxyPromise) {
     proxyPromise = getJson(`${OMIM_PROXY_URL.replace(/\/$/, '')}/health`, {}, 4000)
       .then((h) => {
-        if (h && typeof h.omim === 'boolean') {
+        // use the worker only if it answers this page (allowed !== false); otherwise keep direct NCBI calls
+        if (h && typeof h.omim === 'boolean' && h.allowed !== false) {
           EUTILS = `${OMIM_PROXY_URL.replace(/\/$/, '')}/ncbi`; // NCBI through the worker (higher rate limit with its key)
           return h;
         }
@@ -76,12 +77,38 @@ function parseTarget(c) {
   const blob = [v.hgvs_c, v.genomic_grch38, v.transcript, c.rawText?.pl, c.rawText?.en].filter(Boolean).join(' \n ');
   const hgvsC = (String(v.hgvs_c || '').match(/c\.[0-9_+*\-]+[A-Za-z0-9>_]*/) || blob.match(/c\.[0-9_+*\-]+(?:del|dup|ins|[ACGT]>[ACGT])[A-Za-z0-9]*/) || [])[0];
   const hgvsNorm = hgvsC ? hgvsC.replace(/(del|dup)[ACGT]+$/i, '$1') : hgvsC;
-  const nm = (blob.match(/\bNM_\d+(?:\.\d+)?/) || [])[0];
+  const raw = [c.rawText?.pl, c.rawText?.en].filter(Boolean).join(' \n ');
+  // Panel reports name many genes / transcripts: take the ones written right before the c. notation
+  let gene = genes.length === 1 ? genes[0] : '';
+  let nm = '';
+  const at = hgvsC ? raw.toLowerCase().indexOf(hgvsC.toLowerCase()) : -1;
+  if (at >= 0) {
+    const before = raw.slice(Math.max(0, at - 160), at);
+    let best = -1;
+    for (const g of genes) {
+      const re = new RegExp(`(^|[^A-Z0-9])${g.replace(/[-]/g, '\\-')}(?![A-Z0-9])`, 'gi');
+      let m;
+      while ((m = re.exec(before))) if (m.index > best) { best = m.index; gene = g; }
+    }
+    // a gene from an earlier list / sentence ("Panel: BRCA1, BRCA2. Wynik: … c.x") is not tied to the variant
+    if (gene && best >= 0) {
+      const between = before.slice(best + 1 + gene.length);
+      if (/[.;:]\s|,|\n/.test(between.replace(/NM_\d+\.\d+/g, 'NM'))) gene = genes.length === 1 ? genes[0] : '';
+    }
+    const nms = [...before.matchAll(/\bNM_\d+(?:\.\d+)?/g)];
+    if (nms.length) nm = nms[nms.length - 1][0];
+    if (nm && nms[nms.length - 1].index < best) nm = ''; // the transcript belongs to an earlier gene
+  } else {
+    nm = (String(v.transcript || '').match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '';
+  }
+  if (!nm && genes.length <= 1) nm = (blob.match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '';
   const coord = blob.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–-]\s*([\d\s.,]+\d)/i);
   const isDup = /duplikacj|duplication|copy number gain|\bdup\b/i.test(blob) && !/delecj|deletion/i.test(blob);
-  const asmHint = /GRCh37|hg19/i.test(blob) ? 'GRCh37' : /GRCh38|hg38/i.test(blob) ? 'GRCh38' : null;
+  // only the laboratory's own text may state the assembly (fields written by an earlier live check must not)
+  const asmHint = /GRCh37|hg19/i.test(raw) ? 'GRCh37' : /GRCh38|hg38/i.test(raw) ? 'GRCh38' : null;
   return {
     genes,
+    gene,
     hgvsC: hgvsNorm,
     nm,
     cnv: coord ? { chr: coord[1].toUpperCase(), start: +coord[2].replace(/\D/g, ''), end: +coord[3].replace(/\D/g, ''), isDup } : null,
@@ -90,13 +117,24 @@ function parseTarget(c) {
 }
 
 /* ---------------- ClinVar ---------------- */
+/** NCBI E-utilities call; if the GenCode worker refuses (403/5xx), fall back to NCBI directly for the rest of the session. */
+async function eutils(path) {
+  try {
+    return await getJson(`${EUTILS}/${path}`);
+  } catch (e) {
+    if (EUTILS === EUTILS_DIRECT) throw e;
+    EUTILS = EUTILS_DIRECT;
+    return getJson(`${EUTILS}/${path}`);
+  }
+}
+
 async function clinvarSummaries(ids) {
   if (!ids.length) return [];
-  const j = await getJson(`${EUTILS}/esummary.fcgi?db=clinvar&retmode=json&id=${ids.join(',')}`);
+  const j = await eutils(`esummary.fcgi?db=clinvar&retmode=json&id=${ids.join(',')}`);
   return (j.result?.uids || []).map((id) => j.result[id]).filter(Boolean);
 }
 async function clinvarSearch(term, retmax = 5) {
-  const j = await getJson(`${EUTILS}/esearch.fcgi?db=clinvar&retmode=json&retmax=${retmax}&term=${encodeURIComponent(term)}`);
+  const j = await eutils(`esearch.fcgi?db=clinvar&retmode=json&retmax=${retmax}&term=${encodeURIComponent(term)}`);
   return { count: +(j.esearchresult?.count || 0), ids: j.esearchresult?.idlist || [] };
 }
 const clinvarRecord = (x) => {
@@ -146,8 +184,9 @@ async function leftNormalize(vcf) {
 }
 
 /* ---------------- small variant ---------------- */
-async function lookupSmallVariant(t, progress) {
-  const out = { kind: 'small', query: `${t.nm || t.genes[0]}:${t.hgvsC}` };
+async function lookupSmallVariant(t, progress, geneOverride) {
+  const gene = geneOverride || t.gene || t.genes[0];
+  const out = { kind: 'small', query: `${(!geneOverride && t.nm) || gene}:${t.hgvsC}` };
   progress('Ensembl VEP');
   const vepUrl = `${ENS38}/vep/human/hgvs/${encodeURIComponent(out.query)}?content-type=application/json&vcf_string=1&af_gnomade=1&af_gnomadg=1&mane=1&hgvs=1&pick=1`;
   let vep;
@@ -187,7 +226,7 @@ async function lookupSmallVariant(t, progress) {
   try {
     const cForms = [...new Set([t.hgvsC, (out.vep?.hgvsc || '').split(':')[1]].filter(Boolean).map((x) => x.replace(/(del|dup)[ACGT]+$/i, '$1')))];
     const ids = new Set((out.vep?.vcvs || []).map((a) => String(+a.replace(/^VCV/, ''))).slice(0, 25));
-    const gene0 = out.vep?.gene || t.genes[0];
+    const gene0 = out.vep?.gene || gene;
     if (gene0) for (const id of (await clinvarSearch(`${gene0}[gene] AND "${cForms[0]}"`, 20)).ids) ids.add(id);
     const recs = (await clinvarSummaries([...ids].slice(0, 45))).map(clinvarRecord);
     const isExact = (title = '') => cForms.some((cf) => title.includes(`):${cf} `) || title.endsWith(`):${cf}`));
@@ -374,7 +413,7 @@ async function addOmimSynopsis(omim, progress) {
 }
 
 async function clinvarSearchDb(db, term) {
-  const j = await getJson(`${EUTILS}/esearch.fcgi?db=${db}&retmode=json&retmax=3&term=${encodeURIComponent(term)}`);
+  const j = await eutils(`esearch.fcgi?db=${db}&retmode=json&retmax=3&term=${encodeURIComponent(term)}`);
   return j.esearchresult?.idlist || [];
 }
 
@@ -385,7 +424,21 @@ export async function liveLookup(c, onProgress = () => {}) {
   const checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
   try {
     let res;
-    if (t.hgvsC && (t.genes.length || t.nm)) res = await lookupSmallVariant(t, onProgress);
+    if (t.hgvsC && (t.genes.length || t.nm)) {
+      if (t.gene || t.nm || t.genes.length === 1) res = await lookupSmallVariant(t, onProgress);
+      else {
+        // several genes, none clearly tied to the variant
+        const tries = [];
+        for (const g of t.genes.slice(0, 6)) {
+          const r = await lookupSmallVariant(t, (s) => onProgress(`${s} (${g})`), g);
+          tries.push(r);
+          if (r.clinvar) break;
+        }
+        res = tries.find((r) => r.clinvar) || tries[0];
+        res.geneAmbiguous = !tries.some((r) => r.clinvar);
+        res.genesTried = t.genes.slice(0, 6);
+      }
+    }
     else if (t.cnv && t.cnv.end > t.cnv.start) res = await lookupCnv(t, onProgress);
     else res = { kind: 'none', note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
     // OMIM for the genes involved: VEP gene (small), report genes in the region (CNV), else genes named in the text
@@ -427,7 +480,11 @@ export function applyLiveData(c, live) {
 
   if (live.kind === 'small') {
     const v = live.vep;
+    if (live.geneAmbiguous) {
+      notes.push(`Opis wymienia kilka genów (${(live.genesTried || []).join(', ')}) i nie wiadomo, którego dotyczy ${live.query.split(':')[1]} — dane z baz pokazano dla ${live.query.split(':')[0]}. Sprawdź gen w wyniku laboratorium.`);
+    }
     if (v) {
+      if (v.gene && !live.geneAmbiguous) c.variant.gene = v.gene;
       c.variant.transcript = v.transcript || c.variant.transcript;
       if (v.hgvsp) c.variant.hgvs_p = v.hgvsp;
       c.variant.genomic_grch38 = `${v.vcf} (${v.assembly})`;

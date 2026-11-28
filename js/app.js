@@ -11,13 +11,13 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode13';
+import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode14';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=3';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=3';
-import { redactImage } from './image-redact.js?v=2';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=4';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
+import { redactImage } from './image-redact.js?v=3';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 const SESSION_STORAGE_KEY = 'gencode_session_v1';
@@ -373,6 +373,9 @@ class ClinicalGeneticsWorkspace {
     }
 
     document.getElementById('ai-code-input')?.addEventListener('change', () => this.refreshAiBox());
+    document.getElementById('custom-case-textarea')?.addEventListener('input', () => {
+      if (this.uploadedImageBase64) this.resetCaseFileState();
+    });
     document.getElementById('btn-run-case-analysis')?.addEventListener('click', () => {
       this.handleAnalyzeCustomCase();
     });
@@ -701,7 +704,28 @@ class ClinicalGeneticsWorkspace {
     if (ico) ico.textContent = expanded ? '↑' : '↓';
   }
 
+  /** Forget any staged file/photo so it can never travel with another patient's case. */
+  resetCaseFileState() {
+    this.uploadedImageBase64 = null;
+    this.uploadedImageMimeType = null;
+    const preview = document.getElementById('case-image-preview');
+    if (preview) {
+      if (preview.src && preview.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
+      preview.removeAttribute('src');
+      preview.classList.add('hidden');
+    }
+    const info = document.getElementById('case-file-info');
+    if (info) info.textContent = '';
+    const err = document.getElementById('gc-case-error');
+    if (err) err.hidden = true;
+    const label = document.getElementById('btn-run-case-label');
+    if (label) label.textContent = this.lang === 'pl' ? 'Uruchom analizę i wygeneruj raport' : 'Run analysis & generate report';
+  }
+
   openCaseModal() {
+    this.resetCaseFileState();
+    const ta = document.getElementById('custom-case-textarea');
+    if (ta) ta.value = '';
     document.getElementById('case-modal')?.classList.remove('hidden');
     this.refreshAiBox();
   }
@@ -734,6 +758,7 @@ class ClinicalGeneticsWorkspace {
 
   closeCaseModal() {
     document.getElementById('case-modal')?.classList.add('hidden');
+    this.resetCaseFileState();
   }
 
   async handleAnalyzeCustomCase() {
@@ -827,10 +852,7 @@ class ClinicalGeneticsWorkspace {
     const info = document.getElementById('case-file-info');
     const preview = document.getElementById('case-image-preview');
     const textarea = document.getElementById('custom-case-textarea');
-    if (errEl) errEl.hidden = true;
-    if (preview) preview.classList.add('hidden');
-    this.uploadedImageBase64 = null;
-    this.uploadedImageMimeType = null;
+    this.resetCaseFileState();
     if (info) info.textContent = `${L ? 'Odczytywanie pliku' : 'Reading file'}: ${file.name}…`;
     let res;
     try {

@@ -10,13 +10,28 @@
  * OCR is not perfect — the caller shows the preview so a person can check it.
  */
 
-import { redactPersonalData } from './file-intake.js?v=3';
+import { redactPersonalData } from './file-intake.js?v=4';
 
 const BASE = new URL('./vendor/tesseract/', import.meta.url).href;
 const MAX_SIDE = 2400;
 
 const LABEL_AT_START =
-  /^\s*(imi\s?[eę]|nazwisko|pacjent(ka)?\s*[:\-–]|osoba\s+badana|pesel|adres|data\s+urodzenia|ur\.|tel(efon)?\.?\s*[:\-–]|e-?mail|kontakt|nr\s+(karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(karty|historii)|lekarz\s+zlecaj)/i;
+  /^\s*(imi\s?[eę]|nazwisko|pacjent(ka)?\s*:|osoba\s+badana\s*:|pesel|adres|data\s+urodzenia|ur\.|tel(efon)?\.?\s*[:\-–]|e-?mail|kontakt|nr\s+(karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(karty|historii)|lekarz\s+zlecaj)/i;
+
+/** Map characters OCR often confuses with digits; null when the token is clearly a word, not a number. */
+const CONFUSABLE = { O: '0', o: '0', D: '0', Q: '0', l: '1', I: '1', i: '1', '|': '1', '!': '1', Z: '2', z: '2', S: '5', s: '5', $: '5', B: '8', G: '6', b: '6', g: '9', q: '9', T: '7' };
+function ocrDigits(token) {
+  const t = token.replace(/[.,;:()\[\]\-–\/]/g, '');
+  if (!t) return '';
+  let out = '';
+  let letters = 0;
+  for (const ch of t) {
+    if (/\d/.test(ch)) out += ch;
+    else if (CONFUSABLE[ch]) { out += CONFUSABLE[ch]; letters++; }
+    else return null;
+  }
+  return letters > Math.max(2, out.length / 3) ? null : out;
+}
 
 let workerPromise = null;
 async function getWorker(onProgress) {
@@ -81,16 +96,22 @@ export async function redactImage({ base64, mime }, onProgress) {
       add(line.bbox);
       continue;
     }
-    // 11 digits in a row, possibly split by OCR into neighbouring words
+    // 11 digits in a row (PESEL), possibly split by OCR into neighbouring words and with letters misread for digits
     for (let i = 0; i < words.length; i++) {
       let digits = '';
+      let real = 0;
       for (let j = i; j < Math.min(words.length, i + 4); j++) {
-        digits += (words[j].text || '').replace(/\D/g, '');
-        if (digits.length === 11 && /\d/.test(words[i].text)) {
+        const w = words[j].text || '';
+        if (!/\d/.test(w) && j === i) break;
+        const asDigits = ocrDigits(w);
+        if (asDigits === null) break; // a real word ends the number
+        digits += asDigits;
+        real += (w.match(/\d/g) || []).length;
+        if (digits.length >= 10 && digits.length <= 12 && real >= 8) {
           for (let k = i; k <= j; k++) add(words[k].bbox);
           break;
         }
-        if (digits.length > 11) break;
+        if (digits.length > 12) break;
       }
       // e-mail, also when OCR misreads "@" (as Q, ©, ®, a, @)
       if (/^[\w.+-]+[@Q©®]\w[\w-]*\.[a-z]{2,}[.,;]?$/i.test(words[i].text || '') && /[@Q©®]/.test(words[i].text || '')) add(words[i].bbox);

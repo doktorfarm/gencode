@@ -45,7 +45,10 @@ rozwijane **„Opis kliniczny OMIM”**, a dziedziczenie będzie oznaczone „(O
 ## Bezpieczeństwo
 
 - Klucze są sekretami Cloudflare — nie ma ich w kodzie ani w repozytorium.
-- Worker odpowiada danymi tylko stronie `https://doktorfarm.github.io` (i `localhost` do testów);
-  inne strony dostają błąd 403. Dodatkowe adresy: zmienna `ALLOWED_ORIGINS` (lista po przecinku).
+- Worker odpowiada danymi tylko stronom `https://doktorfarm.github.io` i `https://gencode.pages.dev`
+  (oraz `localhost` do testów); inne strony dostają błąd 403. Dodatkowe adresy (np. nowe konto GitHub,
+  własna domena): zmienna `ALLOWED_ORIGINS` (lista po przecinku, np. `https://nowekonto.github.io`).
+- Jeśli strona działa pod adresem, którego worker nie zna, GenCode sam to wykryje (`/health` → `"allowed": false`)
+  i będzie pytał NCBI bezpośrednio — ClinVar dalej działa, brakuje tylko opisu klinicznego OMIM.
 - Do OMIM trafiają wyłącznie numery MIM chorób, do NCBI — nazwy genów i zapisy wariantów. Żadnych danych pacjenta.
 - Odpowiedzi są zapamiętywane na 7 dni (OMIM) i 1 dzień (NCBI), żeby nie przekraczać limitów.
