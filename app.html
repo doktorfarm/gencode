@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=gencode9" />
-  <link rel="stylesheet" href="./theme-landing.css?v=11" />
+  <link rel="stylesheet" href="./theme-landing.css?v=12" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -105,10 +105,11 @@
     <section id="gc-empty" class="gc-empty" hidden>
       <div class="gc-empty-card" data-for="clinician">
         <span class="gc-empty-kicker" data-i18n="empty_cl_kicker">WORKSPACE KLINICYSTY</span>
-        <h1 data-i18n="empty_cl_title">Dodaj przypadek do analizy</h1>
-        <p data-i18n="empty_cl_text">Wklej opis wywiadu lub wynik badania genetycznego — GenCode® przygotuje analizę, rodowód i raport dla pacjenta.</p>
+        <h1 data-i18n="empty_cl_title">Dodaj wynik badania</h1>
+        <p data-i18n="empty_cl_text">Wybierz plik z wynikiem (PDF z laboratorium lub zdjęcie) — GenCode® sam go odczyta, sprawdzi wariant w ClinVar i gnomAD i przygotuje raport.</p>
         <div class="gc-empty-actions">
-          <button type="button" id="btn-empty-add" class="btn-accent-pill" data-i18n="empty_cl_btn">+ Dodaj nowy przypadek</button>
+          <button type="button" id="btn-empty-add" class="btn-accent-pill" data-i18n="empty_cl_btn">📄 Wybierz plik z wynikiem</button>
+          <button type="button" id="btn-empty-paste" class="btn-outline-pill" data-i18n="empty_cl_btn2">lub wklej tekst</button>
         </div>
         <div id="gc-my-cases-list" class="gc-my-cases"></div>
         <p class="gc-empty-note" data-i18n="empty_cl_note">Przypadki zapisują się tylko w tej przeglądarce. Raport przekażesz pacjentowi przyciskiem „Udostępnij pacjentowi”.</p>
@@ -1017,7 +1018,7 @@
       <div class="modal-grid">
         <div>
           <label class="form-label" for="custom-case-textarea">
-            Opis wywiadu rodzinnego / wynik badania genetycznego (AD, AR, X-linked, kariotyp, onkogenetyka)
+            …albo wklej tekst wyniku / opis przypadku
           </label>
           <textarea id="custom-case-textarea" class="form-textarea" placeholder="Wklej treść zadania lub opis pacjenta, np.: Pacjentka 34 l., trzy poronienia samoistne, lub opis rodziny z chorobą monogenową / wariantem HGVS..."></textarea>
 
@@ -1029,17 +1030,18 @@
         </div>
 
         <div>
-          <label class="form-label">Zdjęcie dokumentacji / karty przypadku (opcjonalnie)</label>
+          <label class="form-label">Plik z wynikiem badania</label>
           <label class="upload-dropzone" for="case-image-input">
-            <input id="case-image-input" type="file" accept="image/*" class="hidden" />
-            <div style="font-size: 1.5rem; margin-bottom: 6px;">📷</div>
+            <input id="case-image-input" type="file" accept=".pdf,application/pdf,image/*,.txt,text/plain" class="hidden" />
+            <div style="font-size: 1.5rem; margin-bottom: 6px;">📄</div>
             <div style="font-size: 0.84rem; font-weight: 700; color: var(--text-primary);">
-              Kliknij, aby dodać zdjęcie przypadku
+              Kliknij lub upuść tu plik — analiza ruszy sama
             </div>
             <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">
-              Obsługuje JPG / PNG (np. skan karty konsultacyjnej)
+              PDF z laboratorium, zdjęcie (JPG/PNG) lub plik tekstowy. PDF jest odczytywany w przeglądarce — plik nie jest nigdzie wysyłany. Zdjęcia i skany wymagają kodu AI.
             </div>
-            <img id="case-image-preview" class="upload-preview hidden" alt="Podgląd zdjęcia przypadku" />
+            <div id="case-file-info" class="gc-file-info" aria-live="polite"></div>
+            <img id="case-image-preview" class="upload-preview hidden" alt="Podgląd pliku z wynikiem" />
           </label>
         </div>
       </div>
@@ -1066,7 +1068,7 @@
   </button>
 
   <script src="./js/ui-enhancements.js?v=6" defer></script>
-  <script type="module" src="./js/app.js?v=gencode23"></script>
+  <script type="module" src="./js/app.js?v=gencode24"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">

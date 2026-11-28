@@ -11,11 +11,12 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode12';
+import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode13';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=5';
+import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
 import { liveLookup, applyLiveData } from './live-lookup.js?v=1';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=1';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 const SESSION_STORAGE_KEY = 'gencode_session_v1';
@@ -27,9 +28,10 @@ const UI_TRANSLATIONS = {
     case_menu_label: 'Przypadek',
     btn_share_patient: "Udostępnij pacjentowi",
     empty_cl_kicker: "WORKSPACE KLINICYSTY",
-    empty_cl_title: "Dodaj przypadek do analizy",
-    empty_cl_text: "Wklej opis wywiadu lub wynik badania genetycznego — GenCode® przygotuje analizę, rodowód i raport dla pacjenta.",
-    empty_cl_btn: "+ Dodaj nowy przypadek",
+    empty_cl_title: "Dodaj wynik badania",
+    empty_cl_text: "Wybierz plik z wynikiem (PDF z laboratorium lub zdjęcie) — GenCode® sam go odczyta, sprawdzi wariant w ClinVar i gnomAD i przygotuje raport.",
+    empty_cl_btn: "📄 Wybierz plik z wynikiem",
+    empty_cl_btn2: "lub wklej tekst",
     empty_cl_note: "Przypadki zapisują się tylko w tej przeglądarce. Raport przekażesz pacjentowi przyciskiem „Udostępnij pacjentowi”.",
     empty_pt_kicker: "STREFA PACJENTA",
     empty_pt_title: "Otwórz swój raport",
@@ -134,9 +136,10 @@ const UI_TRANSLATIONS = {
     case_menu_label: 'Case',
     btn_share_patient: "Share with patient",
     empty_cl_kicker: "CLINICIAN WORKSPACE",
-    empty_cl_title: "Add a case to analyse",
-    empty_cl_text: "Paste the family history or the genetic test result — GenCode® will prepare the analysis, pedigree and a patient report.",
-    empty_cl_btn: "+ Add new case",
+    empty_cl_title: "Add a test result",
+    empty_cl_text: "Choose the result file (lab PDF or a photo) — GenCode® reads it, checks the variant in ClinVar and gnomAD and prepares the report.",
+    empty_cl_btn: "📄 Choose result file",
+    empty_cl_btn2: "or paste text",
     empty_cl_note: "Cases are saved only in this browser. Send the report to the patient with “Share with patient”.",
     empty_pt_kicker: "PATIENT AREA",
     empty_pt_title: "Open your report",
@@ -353,21 +356,20 @@ class ClinicalGeneticsWorkspace {
     const imgInput = document.getElementById('case-image-input');
     imgInput?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      if (!file) return;
-      this.uploadedImageMimeType = file.type || 'image/jpeg';
-      const reader = new FileReader();
-      reader.onload = () => {
-        const resultStr = String(reader.result || '');
-        const commaIdx = resultStr.indexOf(',');
-        this.uploadedImageBase64 = commaIdx > -1 ? resultStr.slice(commaIdx + 1) : resultStr;
-        const preview = document.getElementById('case-image-preview');
-        if (preview) {
-          preview.src = resultStr;
-          preview.classList.remove('hidden');
-        }
-      };
-      reader.readAsDataURL(file);
+      e.target.value = ''; // allow choosing the same file again
+      if (file) this.handleCaseFile(file);
     });
+    // drag & drop a file onto the drop zone
+    const dz = document.querySelector('label.upload-dropzone[for="case-image-input"]');
+    if (dz) {
+      ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('is-drag'); }));
+      ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, () => dz.classList.remove('is-drag')));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer?.files?.[0];
+        if (file) this.handleCaseFile(file);
+      });
+    }
 
     document.getElementById('ai-code-input')?.addEventListener('change', () => this.refreshAiBox());
     document.getElementById('btn-run-case-analysis')?.addEventListener('click', () => {
@@ -753,6 +755,18 @@ class ClinicalGeneticsWorkspace {
       return;
     }
 
+    if (!rawText && this.uploadedImageBase64 && !accessCode) {
+      const el = document.getElementById('gc-case-error');
+      if (el) {
+        el.textContent = this.lang === 'pl'
+          ? 'To jest zdjęcie lub skan — bez kodu AI nie da się go odczytać. Wgraj wynik jako PDF z laboratorium (z tekstem), wklej tekst albo wpisz kod AI.'
+          : 'This is a photo or scan — it cannot be read without an AI code. Upload the lab PDF (with text), paste the text, or enter an AI code.';
+        el.hidden = false;
+      }
+      if (runBtnLabel) runBtnLabel.textContent = this.lang === 'pl' ? 'Uruchom analizę i wygeneruj raport' : 'Run analysis & generate report';
+      return;
+    }
+
     if (runBtnLabel) {
       runBtnLabel.textContent = accessCode
         ? (this.lang === 'pl' ? 'Analiza AI w toku… (do 1–2 min)' : 'AI analysis running… (up to 1–2 min)')
@@ -771,6 +785,12 @@ class ClinicalGeneticsWorkspace {
       if (!analyzedCase.rawText && rawText) analyzedCase.rawText = { pl: rawText, en: rawText };
       await this.runLiveLookup(analyzedCase, runBtnLabel);
       this.closeCaseModal();
+      this.uploadedImageBase64 = null;
+      this.uploadedImageMimeType = null;
+      if (textarea) textarea.value = '';
+      const fi = document.getElementById('case-file-info');
+      if (fi) fi.textContent = '';
+      document.getElementById('case-image-preview')?.classList.add('hidden');
       if (this.onCaseAnalyzed) this.onCaseAnalyzed(analyzedCase);
       else this.loadCase(sanitizeUntrustedCase(analyzedCase), true);
     } catch (err) {
@@ -796,6 +816,52 @@ class ClinicalGeneticsWorkspace {
             : 'Run analysis & generate report';
       }
     }
+  }
+
+  /** A result file was chosen: read it in the browser, strip personal data, run the analysis at once. */
+  async handleCaseFile(file) {
+    const L = this.lang === 'pl';
+    const label = document.getElementById('btn-run-case-label');
+    const errEl = document.getElementById('gc-case-error');
+    const info = document.getElementById('case-file-info');
+    const preview = document.getElementById('case-image-preview');
+    const textarea = document.getElementById('custom-case-textarea');
+    if (errEl) errEl.hidden = true;
+    if (preview) preview.classList.add('hidden');
+    this.uploadedImageBase64 = null;
+    this.uploadedImageMimeType = null;
+    if (info) info.textContent = `${L ? 'Odczytywanie pliku' : 'Reading file'}: ${file.name}…`;
+    let res;
+    try {
+      res = await readCaseFile(file, (step) => { if (info) info.textContent = `${L ? 'Odczytywanie PDF' : 'Reading PDF'}: ${step}…`; });
+    } catch (e) {
+      const msg = {
+        too_large: L ? 'Plik jest za duży (limit 25 MB).' : 'File is too large (25 MB limit).',
+        word: L ? 'Pliki Word nie są obsługiwane — zapisz wynik jako PDF i wgraj ponownie.' : 'Word files are not supported — save the result as PDF and upload again.',
+        unsupported: L ? 'Nieobsługiwany typ pliku. Wgraj PDF, zdjęcie (JPG/PNG) albo plik tekstowy.' : 'Unsupported file type. Upload a PDF, an image (JPG/PNG) or a text file.'
+      }[e.message] || (L ? 'Nie udało się odczytać pliku.' : 'Could not read the file.');
+      if (errEl) { errEl.textContent = msg; errEl.hidden = false; }
+      if (info) info.textContent = '';
+      console.error('file intake', e);
+      return;
+    }
+    if (res.kind === 'text') {
+      const { text, removed } = redactPersonalData(res.text);
+      if (textarea) textarea.value = text;
+      if (info) {
+        info.textContent = `${file.name}: ${L ? 'odczytano tekst' : 'text read'}${res.pages ? ` (${res.pages} ${L ? 'str.' : 'p.'})` : ''}${
+          removed ? (L ? ` • usunięto dane osobowe: ${removed}` : ` • personal data removed: ${removed}`) : ''
+        }`;
+      }
+    } else {
+      this.uploadedImageBase64 = res.base64;
+      this.uploadedImageMimeType = res.mime;
+      if (textarea) textarea.value = '';
+      if (preview && res.previewUrl) { preview.src = res.previewUrl; preview.classList.remove('hidden'); }
+      if (info) info.textContent = `${file.name}: ${res.source === 'pdf-scan' ? (L ? 'skan PDF (bez warstwy tekstowej)' : 'scanned PDF (no text layer)') : (L ? 'zdjęcie' : 'image')}`;
+    }
+    if (label) label.textContent = L ? 'Analizowanie…' : 'Analysing…';
+    await this.handleAnalyzeCustomCase();
   }
 
   /** Live ClinVar / Ensembl / gnomAD lookup; results replace any guessed database values. */

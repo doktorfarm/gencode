@@ -313,7 +313,15 @@ export function installRoles(app, { CASES_DATA }) {
       patientError(true);
     }
   });
-  document.getElementById('btn-empty-add')?.addEventListener('click', () => app.openCaseModal());
+  // "Choose result file": open the dialog and the file picker in one click (same user gesture)
+  document.getElementById('btn-empty-add')?.addEventListener('click', () => {
+    app.openCaseModal();
+    document.getElementById('case-image-input')?.click();
+  });
+  document.getElementById('btn-empty-paste')?.addEventListener('click', () => {
+    app.openCaseModal();
+    setTimeout(() => document.getElementById('custom-case-textarea')?.focus(), 50);
+  });
   document.getElementById('btn-live-check')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const c = app.activeCase;

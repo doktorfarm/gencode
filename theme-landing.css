@@ -683,3 +683,11 @@ html.gc-booting .gc-case-menu { visibility: hidden; }
 .gc-delete-case:hover { background: #fef2f2; }
 body[data-role="patient"] #btn-delete-case,
 body[data-role="patient"] #btn-live-check { display: none !important; }
+
+/* Result-file drop zone */
+.upload-dropzone.is-drag { outline: 2px dashed var(--brand-primary, #5B4BF0); outline-offset: 3px; background: rgba(91, 75, 240, 0.06); }
+.gc-file-info { margin-top: 8px; font-size: 0.78rem; font-weight: 600; color: var(--brand-primary, #5B4BF0); min-height: 1em; }
+.gc-empty-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+/* file drop zone first in the add-case dialog */
+.modal-grid > div:last-child { order: -1; }
