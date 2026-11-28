@@ -201,26 +201,57 @@ function analyzeOfflineGeneralGenetics({ text }) {
   const input = (text || "").trim();
 
   // Detect genetics domain & genes/karyotypes
-  const geneMatch = input.match(/\b(BRCA1|BRCA2|CFTR|SMN1|PAH|FBN1|MYH7|MLH1|MSH2|MSH6|PMS2|TP53|APC|HTT|DMD|FMR1|COL1A1|NF1|TSC1|TSC2|RET|LDLR|HBB|GJB2|MECP2)\b/i);
+  // OFFLINE MODE = text extraction only. It must never invent a classification, database hits or frequencies.
   const karyotypeMatch = input.match(/\b(4[567],[X|Y]{2}[,a-zA-Z0-9();+-]*|der\([0-9;]+\)|t\([0-9;]+\)|trisom|monosom|translokacj)/i);
   const hgvsCMatch = input.match(/c\.[0-9_+*-]+[A-Za-z>?]+/i);
   const hgvsPMatch = input.match(/p\.(\([A-Za-z0-9_*]+\)|[A-Za-z0-9_*]+)/i);
-  const isSomaticMentioned = /guz|fragment|somatycz|tumor|tissue/i.test(input);
+  // "fragment" removed: MLPA/CNV reports say "delecja fragmentu genu" for germline findings
+  const isSomaticMentioned = /\bguz|somatycz|\btumou?r|FFPE|tkank\w* nowotwor|tissue/i.test(input);
+  const cnvMatch = input.match(/(?<![\p{L}])((?:homo|hetero|hemi)zygot\p{L}*\s+)?(delecj\p{L}*|duplikacj\p{L}*|deletion|duplication|CNV)(?![\p{L}])/iu);
+  const exonMatch = input.match(/(?:ekson\p{L}*|exons?)\s+(\d+)\s*(?:[-–]|do|to)\s*(\d+)/iu);
+  const coordMatch = input.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–-]\s*([\d\s.,]+\d)/i);
+  const sizeMatch = input.match(/(\d+(?:[.,]\d+)?)\s*(kb|Mb|pz|bp)\b/i);
+  const zygMatch = input.match(/(?<![\p{L}])(homozygot|heterozygot|hemizygot|compound heterozyg|złożon\p{L}* heterozyg)\p{L}*/iu);
+  const isNegative = /nie\s+(?:znaleziono|stwierdzono|wykryto|zidentyfikowano)\s+(?:\S+\s+){0,4}(?:wariant|zmian|mutacj)|wynik\s+(?:prawidłowy|ujemny)|no\s+pathogenic/i.test(input);
+  const probandSex = /\b(pacjentk|kobiet|dziewczyn|córk|probantk|patient is female|woman|girl)/i.test(input)
+    ? "F"
+    : /\b(pacjent\b|pacjenta\b|pacjentem\b|mężczyzn|chłop|syn\b|probant\b|male\b|man\b|boy\b)/i.test(input) ? "M" : "F";
   const isRecessive = /recesyw|CFTR|mukowiscydoz|SMN1|SMA|fenyloketonuri|PAH|GJB2|HBB/i.test(input);
   const isXLinked = /DMD|Duchenne|FMR1|łamliwego X|hemofili|sprzężon/i.test(input);
   const isCytogenetic = Boolean(karyotypeMatch) || /kariotyp|poronień|poronienia|aberracj|chromosom/i.test(input);
 
-  // Any HGNC-style symbol written as "gen(u/ie) XYZ" / "gene XYZ" / "XYZ:c." is accepted, not only the built-in list
-  const genericGene = input.match(/\bgen(?:u|ie|e)?\s+([A-Z][A-Z0-9-]{1,11})\b/) || input.match(/\b([A-Z][A-Z0-9-]{1,11}):\s?(?:NM_|c\.)/);
-  const gene = geneMatch ? geneMatch[1].toUpperCase() : genericGene ? genericGene[1] : (karyotypeMatch ? karyotypeMatch[0] : "Gen / Locus");
-  const hgvs_c = hgvsCMatch ? hgvsCMatch[0] : (karyotypeMatch ? "Kariotyp / Rearanżacja" : "Wariant z opisu klinicznego");
+  // Collect ALL genes in order of appearance (fixed list + "gen(u/ie/y/ów) XYZ" + "XYZ:c." + lists after "geny")
+  const STOP = new Set(["NGS", "MLPA", "DNA", "RNA", "OMIM", "ACMG", "AMP", "PCR", "CNV", "SNV", "HGVS", "MANE", "ISCN", "GRCH38", "GRCH37", "EDTA", "FFPE", "AD", "AR", "XL", "OATP", "HPO", "VUS", "LP", "WES", "WGS"]);
+  const geneHits = [];
+  const addGene = (g, idx) => { const G = g.toUpperCase(); if (!STOP.has(G) && /\d|^[A-Z]{3,}$/.test(G) && !geneHits.some((h) => h.g === G)) geneHits.push({ g: G, idx }); };
+  for (const m of input.matchAll(/\b(BRCA1|BRCA2|CFTR|SMN1|PAH|FBN1|MYH7|MLH1|MSH2|MSH6|PMS2|TP53|APC|HTT|DMD|FMR1|COL1A1|NF1|TSC1|TSC2|RET|LDLR|HBB|GJB2|MECP2)\b/gi)) addGene(m[1], m.index);
+  for (const m of input.matchAll(/\bgen(?:u|ie|e|y|ów|ach)?\b[\s:–-]+((?:[A-Z][A-Z0-9-]{1,11}(?:\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+)?)+)/g)) {
+    for (const g of m[1].split(/\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+/)) if (/^[A-Z][A-Z0-9-]{1,11}$/.test(g)) addGene(g, m.index);
+  }
+  for (const m of input.matchAll(/\b([A-Z][A-Z0-9-]{1,11}):\s?(?:NM_|c\.)/g)) addGene(m[1], m.index);
+  geneHits.sort((a, b) => a.idx - b.idx);
+  const genes = geneHits.map((h) => h.g);
+  const gene = genes.length ? genes.join(" / ") : (karyotypeMatch ? karyotypeMatch[0] : "Gen / Locus");
+  const cnvLabel = cnvMatch
+    ? [
+        [
+          cnvMatch[1] ? cnvMatch[1].trim().toLowerCase().replace(/^(homo|hetero|hemi)zygot.*/, "$1zygotyczna") : "",
+          /^delecj/i.test(cnvMatch[2]) ? "delecja" : /^duplikacj/i.test(cnvMatch[2]) ? "duplikacja" : cnvMatch[2]
+        ].filter(Boolean).join(" "),
+        exonMatch ? `(eksony ${exonMatch[1]}–${exonMatch[2]})` : "",
+        coordMatch ? `chr${coordMatch[1]}:${coordMatch[2].replace(/\D/g, "")}–${coordMatch[3].replace(/\D/g, "")}` : "",
+        sizeMatch ? `(${sizeMatch[1]} ${sizeMatch[2]})` : ""
+      ].filter(Boolean).join(" ")
+    : "";
+  const hgvs_c = hgvsCMatch ? hgvsCMatch[0] : cnvLabel || (karyotypeMatch ? "Kariotyp / Rearanżacja" : "Wariant nieodczytany z opisu");
+  const zygosity = zygMatch ? zygMatch[0].toLowerCase() : "";
   const hgvs_p = hgvsPMatch ? hgvsPMatch[0] : "";
 
   const inheritancePl = isRecessive
     ? "Autosomalne recesywne (AR — 25% ryzyka dla kolejnego dziecka pary nosicieli)"
     : isXLinked
       ? "Sprzężone z chromosomem X (X-linked — 50% ryzyka dla synów nosicielki)"
-      : isCytogenetic && !geneMatch
+      : isCytogenetic && !genes.length
         ? "Chromosomowe / Cytogenetyczne (ryzyko niezrównoważonych gamet)"
         : "Autosomalne dominujące (AD — 50% ryzyka dla krewnych I stopnia)";
 
@@ -228,15 +259,15 @@ function analyzeOfflineGeneralGenetics({ text }) {
     ? "Autosomal Recessive (AR — 25% recurrence risk for carrier couple)"
     : isXLinked
       ? "X-Linked (50% risk for sons of a female carrier)"
-      : isCytogenetic && !geneMatch
+      : isCytogenetic && !genes.length
         ? "Chromosomal / Cytogenetic (risk of unbalanced gametes)"
         : "Autosomal Dominant (AD — 50% risk for first-degree relatives)";
 
   return {
     id: "custom_" + Date.now(),
     category: {
-      pl: isRecessive ? "Choroba monogenowa AR" : isXLinked ? "Choroba sprzężona z X" : isCytogenetic && !geneMatch ? "Cytogenetyka kliniczna" : "Genetyka kliniczna / Choroba AD",
-      en: isRecessive ? "Autosomal Recessive Disorder" : isXLinked ? "X-Linked Disorder" : isCytogenetic && !geneMatch ? "Clinical Cytogenetics" : "Clinical Genetics / AD Disorder"
+      pl: isRecessive ? "Choroba monogenowa AR" : isXLinked ? "Choroba sprzężona z X" : isCytogenetic && !genes.length ? "Cytogenetyka kliniczna" : "Genetyka kliniczna / Choroba AD",
+      en: isRecessive ? "Autosomal Recessive Disorder" : isXLinked ? "X-Linked Disorder" : isCytogenetic && !genes.length ? "Clinical Cytogenetics" : "Clinical Genetics / AD Disorder"
     },
     inheritanceMode: {
       pl: inheritancePl,
@@ -259,10 +290,10 @@ function analyzeOfflineGeneralGenetics({ text }) {
       summary: {
         pl: isSomaticMentioned
           ? `W badanym materiale z guza wykryto zmianę w genie ${gene} (${hgvs_c}). Aby sprawdzić, czy zmiana ta jest wrodzona (obecna w całym organizmie), czy powstała tylko w guzie, potrzebne jest proste badanie z próbki krwi.`
-          : `W opisanym przypadku zidentyfikowano czynnik genetyczny związany z ${gene} (${hgvs_c}). Pozwala to ustalić przyczynę objawów, dobrać właściwą opiekę medyczną i określić, kto z bliskich powinien wykonać badanie kontrolne.`,
+          : `Wynik badania dotyczy genu ${gene} (${hgvs_c}). Ten skrót przygotowano automatycznie, bez weryfikacji w bazach danych — znaczenie wyniku dla Ciebie i Twojej rodziny omówi lekarz genetyk.`,
         en: isSomaticMentioned
           ? `A change in ${gene} (${hgvs_c}) was found in the tumor sample. A simple blood test is now needed to check whether this change was inherited or only present in the tumor.`
-          : `A genetic finding involving ${gene} (${hgvs_c}) was identified. This explains the clinical symptoms, guides personalized care, and helps identify which family members may benefit from testing.`
+          : `The test result concerns ${gene} (${hgvs_c}). This summary was generated automatically without database verification — a clinical geneticist will explain what it means for you and your family.`
       },
       hereditaryExplanation: {
         pl: `Sposób dziedziczenia w tym przypadku to: ${inheritancePl}. Oznacza to, że badanie genetyczne u najbliższych krewnych wykonuje się etapowo (najpierw u osoby badanej i rodziców, a następnie u rodzeństwa).`,
@@ -288,14 +319,14 @@ function analyzeOfflineGeneralGenetics({ text }) {
     },
     variant: {
       gene,
-      transcript: "RefSeq / ISCN",
+      transcript: "—",
       hgvs_c,
       hgvs_p: hgvs_p || "—",
-      genomic_grch38: "GRCh38",
-      rsid: "ClinVar / OMIM",
+      genomic_grch38: coordMatch ? `chr${coordMatch[1]}:${coordMatch[2].replace(/\D/g, "")}–${coordMatch[3].replace(/\D/g, "")}` : "—",
+      rsid: "—",
       classification: {
-        pl: "Wariant istotny klinicznie (ACMG Klasa 4/5)",
-        en: "Clinically Significant Variant (ACMG Class 4/5)"
+        pl: "Niesklasyfikowany — analiza offline, wymaga weryfikacji",
+        en: "Not classified — offline analysis, needs verification"
       },
       consequence: {
         pl: `Zidentyfikowano zmianę ${gene} ${hgvs_c} ${hgvs_p}. Model dziedziczenia: ${inheritancePl}.`,
@@ -305,27 +336,24 @@ function analyzeOfflineGeneralGenetics({ text }) {
         pl: isSomaticMentioned ? "Materiał tkankowy z guza (wymaga weryfikacji z krwi)" : "Krew obwodowa (leukocyty)",
         en: isSomaticMentioned ? "Tumor tissue sample (requires blood verification)" : "Peripheral blood leukocytes"
       },
-      germlineLikelihood: isSomaticMentioned ? "~70–75%" : "100% (Germinalna)"
+      germlineLikelihood: zygosity || (isSomaticMentioned ? "nieustalona (materiał z guza)" : "nieustalona")
     },
     scienceAnalysis: {
       clinvar: {
-        variationId: `${gene} (${hgvs_c})`,
-        significance: "Pathogenic / Likely Pathogenic",
-        stars: "★★★ (Clinical Expert Review)"
+        variationId: "—",
+        significance: "nie sprawdzono (analiza offline)",
+        stars: ""
       },
       gnomad: {
-        variantId: `${gene} • GRCh38`,
-        globalAF: "< 0.0001 (Kryterium PM2)",
-        summaryPl: `Wariant o niskiej częstości populacyjnej w bazie gnomAD v4.1, zgodny z modelem dziedziczenia (${inheritancePl}).`,
-        summaryEn: `Low population allele frequency in gnomAD v4.1, consistent with ${inheritanceEn}.`
+        variantId: "—",
+        globalAF: "nie sprawdzono",
+        summaryPl: "Częstość populacyjna nie została sprawdzona w gnomAD.",
+        summaryEn: "Population frequency was not checked in gnomAD."
       },
       structural3D: {
-        uniprot: `${gene}_HUMAN`,
-        alphafoldModel: "AlphaFold DB v6",
-        domains: [
-          { name: "Domena N-końcowa", range: "N-term", status: "retained", rolePl: "Region zachowany", roleEn: "Retained region" },
-          { name: `Locus wariantu (${gene})`, range: hgvs_p || hgvs_c, status: "lost", rolePl: "Zaburzenie funkcji białka / struktury", roleEn: "Functional domain disruption" }
-        ],
+        uniprot: "—",
+        alphafoldModel: "nie sprawdzono",
+        domains: [],
         therapeuticImpactPl: `Wpływ funkcjonalny zmiany ${gene} ${hgvs_c} wymaga korelacji z fenotypem klinicznym i wynikami badań kaskadowych w rodzinie.`,
         therapeuticImpactEn: `Functional impact of ${gene} ${hgvs_c} correlates with clinical phenotype and family segregation.`
       }
@@ -333,7 +361,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
     dashboardTelemetry: {
       caseCode: "GC-2026-CST",
       sampleId: isSomaticMentioned ? "SMP-FFPE (Guz)" : "SMP-EDTA (Krew)",
-      qcStatus: { pl: "QC PASS • Analiza Kliniczna", en: "QC PASS • Clinical Analysis" },
+      qcStatus: { pl: "Analiza offline • niezweryfikowana", en: "Offline analysis • unverified" },
       card1: {
         title: { pl: "Gen / Locus", en: "Gene / Locus" },
         sub: `${gene} • ${hgvs_c}`,
@@ -342,9 +370,9 @@ function analyzeOfflineGeneralGenetics({ text }) {
       },
       card2: {
         title: { pl: "Klasyfikacja ACMG", en: "ACMG Classification" },
-        sub: "ClinVar / ACMG v4",
-        badgeVal: "Klasa 4/5",
-        badgeUnit: "Pathogenic"
+        sub: "nie sprawdzono w ClinVar",
+        badgeVal: "Do weryfikacji",
+        badgeUnit: "ACMG"
       },
       card3: {
         title: { pl: "Status Próbki", en: "Sample Origin" },
@@ -352,16 +380,16 @@ function analyzeOfflineGeneralGenetics({ text }) {
           pl: isSomaticMentioned ? "Guz FFPE vs. Krew EDTA" : "Krew obwodowa (EDTA)",
           en: isSomaticMentioned ? "FFPE Tumor vs. EDTA Blood" : "Peripheral Blood (EDTA)"
         },
-        badgeVal: isSomaticMentioned ? "70–75%" : "100%",
-        badgeUnit: isSomaticMentioned ? "a priori" : "Germinalna"
+        badgeVal: zygosity ? zygosity.slice(0, 12) : "—",
+        badgeUnit: zygosity ? "z opisu" : "nieustalone"
       },
       condHeading: { pl: "Parametry Molekularne i Rodowodowe", en: "Molecular & Pedigree Parameters" },
       condSubcount: { pl: `Analiza rodowodu • ${inheritancePl}`, en: `Pedigree analysis • ${inheritanceEn}` },
       cond1: {
         title: { pl: "Częstość gnomAD v4", en: "gnomAD v4 Frequency" },
-        sub: { pl: "Kryterium PM2", en: "PM2 Criterion" },
-        val: "<0.01",
-        unit: "% AF",
+        sub: { pl: "nie sprawdzono", en: "not checked" },
+        val: "—",
+        unit: "AF",
         activeTick: 2
       },
       cond2: {
@@ -411,7 +439,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
           left: "66%",
           title: { pl: `Struktura 3D Białka (${hgvs_p || gene})`, en: `3D Protein Domain (${hgvs_p || gene})` },
           sub: { pl: "Wpływ wariantu na fałdowanie i funkcję domen białkowych", en: "Variant impact on protein domain folding and function" },
-          locus: "UniProt / AlphaFold 3D"
+          locus: "nie sprawdzono"
         },
         {
           top: "79.5%",
@@ -432,8 +460,8 @@ function analyzeOfflineGeneralGenetics({ text }) {
         en: `Clinical and pedigree presentation points toward ${inheritanceEn}.`
       },
       classificationVsDiagnosis: {
-        pl: "Klasyfikacja wariantu wymaga korelacji z pełnym obrazem klinicznym pacjenta oraz potwierdzenia metodą referencyjną w certyfikowanym laboratorium diagnostycznym.",
-        en: "Variant classification must be correlated with the full clinical presentation and confirmed in an accredited diagnostic laboratory."
+        pl: "ANALIZA OFFLINE (bez AI): dane wyodrębniono z tekstu automatycznie. Nie sprawdzono ClinVar, gnomAD ani kryteriów ACMG — klasyfikację i interpretację należy przyjąć z oryginalnego wyniku laboratorium.",
+        en: "OFFLINE ANALYSIS (no AI): data were extracted from the text automatically. ClinVar, gnomAD and ACMG criteria were NOT checked — take the classification and interpretation from the original laboratory report."
       },
       uncertaintyNote: {
         pl: isSomaticMentioned
@@ -444,15 +472,15 @@ function analyzeOfflineGeneralGenetics({ text }) {
           : "Parental segregation testing (II-1, II-2) is required to confirm inherited vs. de novo status."
       },
       sources: [
-        { db: "ClinVar / OMIM", version: "Release 2026-03", id: `${gene} (${hgvs_c})`, status: "Analiza regułowa GenCode®" },
-        { db: "gnomAD", version: "v4.1.0 (GRCh38)", id: gene, status: "Weryfikacja częstości AF" },
-        { db: "Wytyczne ACMG/AMP", version: "2026 Standards", id: "Klasa 4/5", status: "Interpretacja kliniczna" }
+        { db: "ClinVar / OMIM", version: "—", id: `${gene} (${hgvs_c})`, status: "Nie sprawdzono — analiza offline" },
+        { db: "gnomAD", version: "—", id: gene, status: "Nie sprawdzono — analiza offline" },
+        { db: "Wytyczne ACMG/AMP", version: "—", id: "—", status: "Brak klasyfikacji — do weryfikacji" }
       ]
     },
     q2Analysis: {
       verdictBanner: {
-        pl: `Wniosek kliniczny (Widok Profesjonalny): Stwierdzono podłoże genetyczne związane z ${gene} (${hgvs_c} ${hgvs_p}). Model dziedziczenia: ${inheritancePl}.`,
-        en: `Clinical Conclusion (Specialist View): Identified genetic etiology involving ${gene} (${hgvs_c} ${hgvs_p}). Inheritance pattern: ${inheritanceEn}.`
+        pl: `Analiza offline (bez AI) — wyodrębniono z opisu: ${gene} (${hgvs_c} ${hgvs_p}).${isNegative ? " Opis zawiera sformułowanie o braku wariantów — sprawdź, czy wynik nie jest ujemny." : ""} Model dziedziczenia (wywnioskowany z tekstu, do weryfikacji): ${inheritancePl}. Wniosek kliniczny wymaga oceny lekarza.`,
+        en: `Offline analysis (no AI) — extracted from the text: ${gene} (${hgvs_c} ${hgvs_p}).${isNegative ? " The text states that no variants were found — check whether the result is negative." : ""} Inheritance (inferred from text, to verify): ${inheritanceEn}. Clinical conclusion requires physician review.`
       },
       cards: [
         {
@@ -527,8 +555,8 @@ function analyzeOfflineGeneralGenetics({ text }) {
       {
         id: "III-1", gen: "III", label: "III-1",
         name: { pl: "Probant (Osoba badana ↗)", en: "Proband (Index Patient ↗)" },
-        sex: "F", age: { pl: "Probant ↗", en: "Proband ↗" }, subLabel: { pl: `${gene} ${hgvs_c}`, en: `${gene} ${hgvs_c}` },
-        deceased: false, proband: true, phenotype: "ovarian_cancer",
+        sex: probandSex, age: { pl: "Probant ↗", en: "Proband ↗" }, subLabel: { pl: `${gene} ${hgvs_c}`, en: `${gene} ${hgvs_c}` },
+        deceased: false, proband: true, phenotype: "affected",
         condition: { pl: `Rozpoznanie kliniczno-molekularne: ${gene} ${hgvs_c} ${hgvs_p}`, en: `Clinical & molecular finding: ${gene} ${hgvs_c} ${hgvs_p}` },
         x: 580, y: 410, priority: "step1",
         testMethod: { pl: isSomaticMentioned ? `KROK 1: Weryfikacja ${gene} ${hgvs_c} z krwi obwodowej` : `Potwierdzony wynik molekularny ${gene} — opieka specjalistyczna`, en: isSomaticMentioned ? `STEP 1: Peripheral blood verification of ${gene} ${hgvs_c}` : `Confirmed molecular finding in ${gene} — specialist management` },

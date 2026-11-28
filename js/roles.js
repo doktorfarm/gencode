@@ -19,6 +19,7 @@ const T = {
     myCases: 'Moje przypadki',
     noCases: 'Nie masz jeszcze zapisanych przypadków.',
     del: 'Usuń',
+    delCase: 'Usuń przypadek',
     delConfirm: 'Usunąć ten przypadek z tej przeglądarki?',
     emptyText: 'Wklej opis wywiadu lub wynik badania genetycznego — GenCode® przygotuje analizę, rodowód i raport dla pacjenta.',
     needText: 'Wklej opis przypadku lub dodaj zdjęcie wyniku, aby uruchomić analizę.',
@@ -35,6 +36,7 @@ const T = {
     myCases: 'My cases',
     noCases: 'You have no saved cases yet.',
     del: 'Delete',
+    delCase: 'Delete case',
     delConfirm: 'Delete this case from this browser?',
     emptyText: 'Paste the family history or the genetic test result — GenCode® will prepare the analysis, pedigree and a patient report.',
     needText: 'Paste a case description or add a photo of the result to run the analysis.',
@@ -163,6 +165,16 @@ export function installRoles(app, { CASES_DATA }) {
           document.getElementById('gc-case-menu').open = false;
         })
       );
+    }
+    // delete button for the open case — only when it is one of the clinician's own saved cases
+    const delBtn = document.getElementById('btn-delete-case');
+    if (delBtn) {
+      const own = Boolean(app.activeCase && list.some((x) => x.id === app.activeCase.id));
+      delBtn.hidden = !own;
+      const liveBtn = document.getElementById('btn-live-check');
+      if (liveBtn) liveBtn.hidden = !own;
+      const lbl = delBtn.querySelector('.gc-delete-label');
+      if (lbl) lbl.textContent = L().delCase;
     }
     const cur = document.getElementById('gc-case-current');
     if (cur) cur.textContent = app.activeCase ? app.activeCase.title?.[app.lang] || app.activeCase.title?.pl : L().myCases;
@@ -302,6 +314,30 @@ export function installRoles(app, { CASES_DATA }) {
     }
   });
   document.getElementById('btn-empty-add')?.addEventListener('click', () => app.openCaseModal());
+  document.getElementById('btn-live-check')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const c = app.activeCase;
+    if (!c || btn.disabled) return;
+    const lbl = btn.querySelector('.gc-live-label');
+    btn.disabled = true;
+    try {
+      await app.runLiveLookup(c, lbl);
+      app.onCaseAnalyzed(c); // save + re-render
+    } finally {
+      btn.disabled = false;
+      if (lbl) lbl.textContent = app.lang === 'pl' ? 'Sprawdź w bazach' : 'Check databases';
+    }
+  });
+  document.getElementById('btn-delete-case')?.addEventListener('click', () => {
+    const id = app.activeCase?.id;
+    if (!id || !confirm(L().delConfirm)) return;
+    writeMyCases(readMyCases().filter((x) => x.id !== id));
+    try { sessionStorage.removeItem('gencode_active_case_v1'); } catch (e) {}
+    app.activeCase = null;
+    setNoCase(true);
+    renderMyCases();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
 
   /* ---------- start ---------- */
   if (role === 'patient') {

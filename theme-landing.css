@@ -677,3 +677,9 @@ html.gc-booting #overview-pedestal-section,
 html.gc-booting .studio-card,
 html.gc-booting .gc-breadcrumbs,
 html.gc-booting .gc-case-menu { visibility: hidden; }
+
+/* Delete the open case (clinician, own saved cases only) */
+.gc-delete-case { color: #b91c1c; border-color: #fecaca; }
+.gc-delete-case:hover { background: #fef2f2; }
+body[data-role="patient"] #btn-delete-case,
+body[data-role="patient"] #btn-live-check { display: none !important; }

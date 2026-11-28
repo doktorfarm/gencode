@@ -11,10 +11,11 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode10';
+import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode12';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=3';
+import { installRoles } from './roles.js?v=5';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=1';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 const SESSION_STORAGE_KEY = 'gencode_session_v1';
@@ -767,6 +768,8 @@ class ClinicalGeneticsWorkspace {
         lang: this.lang
       });
       if (accessCode) { try { localStorage.setItem(AI_CODE_KEY, accessCode); } catch (e) { /* storage blocked */ } }
+      if (!analyzedCase.rawText && rawText) analyzedCase.rawText = { pl: rawText, en: rawText };
+      await this.runLiveLookup(analyzedCase, runBtnLabel);
       this.closeCaseModal();
       if (this.onCaseAnalyzed) this.onCaseAnalyzed(analyzedCase);
       else this.loadCase(sanitizeUntrustedCase(analyzedCase), true);
@@ -793,6 +796,17 @@ class ClinicalGeneticsWorkspace {
             : 'Run analysis & generate report';
       }
     }
+  }
+
+  /** Live ClinVar / Ensembl / gnomAD lookup; results replace any guessed database values. */
+  async runLiveLookup(caseObj, labelEl) {
+    const say = (step) => {
+      if (labelEl) labelEl.textContent = this.lang === 'pl' ? `Sprawdzanie w bazach na żywo: ${step}…` : `Live database check: ${step}…`;
+    };
+    say('start');
+    const live = await liveLookup(caseObj, say);
+    applyLiveData(caseObj, live);
+    return live;
   }
 
   setLanguage(lang) {
@@ -871,34 +885,37 @@ class ClinicalGeneticsWorkspace {
   renderDashboardTelemetry() {
     const c = this.activeCase;
     if (!c) return;
-    const t = c.dashboardTelemetry || CASES_DATA[DEFAULT_CASE_ID].dashboardTelemetry;
+    // Never borrow another case's telemetry: missing fields are shown as "—", not demo values
+    const t = c.dashboardTelemetry || {};
     const v = c.variant || {};
+    const pl = this.lang === 'pl';
+    const ND = '—';
 
     const setTxt = (id, val) => {
       const el = document.getElementById(id);
-      if (el && val !== undefined) el.textContent = val;
+      if (el) el.textContent = val === undefined || val === null || val === '' ? ND : val;
     };
     const pick = (obj) => (typeof obj === 'object' && obj !== null ? obj[this.lang] || obj.pl : obj);
 
-    setTxt('mydna-sample-code', `${t.caseCode || 'GC-2026'} • ${t.sampleId || ''}`);
+    setTxt('mydna-sample-code', [t.caseCode, t.sampleId].filter(Boolean).join(' • '));
     setTxt('mydna-qc-pill', pick(t.qcStatus));
     setTxt('mydna-greeting-title', c.title?.[this.lang] || '');
     setTxt('mydna-greeting-sub', `${c.category?.[this.lang] || ''} • ${c.inheritanceMode?.[this.lang] || ''}`);
 
-    setTxt('vital-1-title', pick(t.card1?.title));
-    setTxt('vital-1-sub', t.card1?.sub || `${v.gene || ''} ${v.hgvs_c || ''}`);
-    setTxt('vital-1-val', t.card1?.badgeVal || 'PVS1');
-    setTxt('vital-1-unit', t.card1?.badgeUnit || 'ACMG');
+    setTxt('vital-1-title', pick(t.card1?.title) || (pl ? 'Gen / Locus' : 'Gene / Locus'));
+    setTxt('vital-1-sub', t.card1?.sub || [v.gene, v.hgvs_c].filter(Boolean).join(' • '));
+    setTxt('vital-1-val', t.card1?.badgeVal || v.gene);
+    setTxt('vital-1-unit', t.card1?.badgeUnit || ' ');
 
-    setTxt('vital-2-title', pick(t.card2?.title));
-    setTxt('vital-2-sub', t.card2?.sub || 'ClinVar');
-    setTxt('vital-2-val', t.card2?.badgeVal || 'Klasa 5');
-    setTxt('vital-2-unit', t.card2?.badgeUnit || 'Pathogenic');
+    setTxt('vital-2-title', pick(t.card2?.title) || (pl ? 'Klasyfikacja ACMG' : 'ACMG Classification'));
+    setTxt('vital-2-sub', t.card2?.sub || (pl ? 'do weryfikacji' : 'to verify'));
+    setTxt('vital-2-val', t.card2?.badgeVal);
+    setTxt('vital-2-unit', t.card2?.badgeUnit || ' ');
 
-    setTxt('vital-3-title', pick(t.card3?.title));
+    setTxt('vital-3-title', pick(t.card3?.title) || (pl ? 'Materiał / pochodzenie' : 'Sample / origin'));
     setTxt('vital-3-sub', pick(t.card3?.sub));
-    setTxt('vital-3-val', t.card3?.badgeVal || v.germlineLikelihood || '70–75%');
-    setTxt('vital-3-unit', t.card3?.badgeUnit || 'a priori');
+    setTxt('vital-3-val', t.card3?.badgeVal || v.germlineLikelihood);
+    setTxt('vital-3-unit', t.card3?.badgeUnit || ' ');
 
     setTxt('conditions-heading', pick(t.condHeading));
     setTxt('conditions-subcount', pick(t.condSubcount));
@@ -941,14 +958,17 @@ class ClinicalGeneticsWorkspace {
 
     // Locus / domain mini-map labels (case-defined, defaults restored otherwise)
     const lm = t.locusMap || {};
-    const LM_DEFAULT = { d1: 'RING/TMD', d2: 'COILED / NBD1', d3: 'BRCT / R-DOM', s1: 'Krew (EDTA) • NGS', s2: 'Sanger / Kariotyp' };
-    Object.keys(LM_DEFAULT).forEach((k) => setTxt('lm-' + k, lm[k] ? pick(lm[k]) : LM_DEFAULT[k]));
+    ['d1', 'd2', 'd3', 's1', 's2'].forEach((k) => setTxt('lm-' + k, lm[k] ? pick(lm[k]) : ND));
     setTxt('relax-banner-title', pick(t.actionBanner?.title));
     setTxt('relax-banner-desc', pick(t.actionBanner?.desc));
     setTxt('btn-relax-action', pick(t.actionBanner?.cta));
 
     // Update 3D Anatomical Hotspots
-    if (Array.isArray(t.hotspots)) {
+    if (!Array.isArray(t.hotspots) || !t.hotspots.length) {
+      setTxt('anatomy-card-title', v.gene ? `${pl ? 'Locus' : 'Locus'} — ${v.gene}` : ND);
+      setTxt('anatomy-card-sub', ND);
+      setTxt('anatomy-card-locus', v.genomic_grch38);
+    } else {
       t.hotspots.forEach((hData, idx) => {
         const btn = document.getElementById(`hotspot-${idx + 1}`);
         if (!btn) return;
@@ -985,7 +1005,7 @@ class ClinicalGeneticsWorkspace {
     if (titleEl) titleEl.textContent = c.title?.[this.lang] || '';
 
     // Populate Level 1 Scientific Integrity & Uncertainty Separation Grid
-    const ip = c.integrityAndProvenance || CASES_DATA[DEFAULT_CASE_ID].integrityAndProvenance;
+    const ip = c.integrityAndProvenance || {};
     const obsEl = document.getElementById('int-observed-text');
     const infEl = document.getElementById('int-inferred-text');
     const bndEl = document.getElementById('int-boundary-text');
@@ -1119,7 +1139,7 @@ class ClinicalGeneticsWorkspace {
     const origText = document.getElementById('pro-original-text');
 
     if (acmgBadge) {
-      acmgBadge.textContent = v.classification?.[this.lang] || 'Pathogenic (ACMG)';
+      acmgBadge.textContent = v.classification?.[this.lang] || (this.lang === 'pl' ? 'ACMG: niesklasyfikowany' : 'ACMG: not classified');
     }
     if (origText) {
       origText.textContent = c.rawText?.[this.lang] || '';
@@ -1130,7 +1150,7 @@ class ClinicalGeneticsWorkspace {
       const items = [
         { label: this.lang === 'pl' ? 'Gen / Transkrypt MANE' : 'Gene / MANE Transcript', val: `${v.gene || '—'} (${v.transcript || ''})` },
         { label: this.lang === 'pl' ? 'HGVS cDNA i białko' : 'HGVS cDNA & Protein', val: `${v.hgvs_c || '—'} ${v.hgvs_p || ''}` },
-        { label: 'GRCh38 / rsID', val: `${v.genomic_grch38 || '—'} (${v.rsid || ''})` },
+        { label: this.lang === 'pl' ? 'Pozycja genomowa / rsID' : 'Genomic position / rsID', val: `${v.genomic_grch38 || '—'} (${v.rsid || ''})` },
         { label: this.lang === 'pl' ? 'Materiał badany' : 'Sample Source', val: v.sampleSource?.[this.lang] || '—' },
         { label: this.lang === 'pl' ? 'Zygotyczność / frakcja allelu' : 'Zygosity / allele fraction', val: v.germlineLikelihood || '—' },
         { label: this.lang === 'pl' ? 'Skutek molekularny' : 'Molecular Consequence', val: v.consequence?.[this.lang] || '—', long: true }
@@ -1163,17 +1183,19 @@ class ClinicalGeneticsWorkspace {
     const provList = document.getElementById('pro-provenance-list');
 
     if (clinvarEl) {
-      clinvarEl.innerHTML = `<strong>ClinVar (${sci.clinvar?.variationId || v.clinvar_id || 'VCV000054909'}):</strong> ${
-        sci.clinvar?.significance || 'Pathogenic'
+      const cvId = sci.clinvar?.variationId || v.clinvar_id || '—';
+      const cvUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(sci.clinvar?.url || '') ? sci.clinvar.url : '';
+      clinvarEl.innerHTML = `<strong>ClinVar (${cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${cvId}</a>` : cvId}):</strong> ${
+        sci.clinvar?.significance || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
       } — ${sci.clinvar?.stars || v.review_status || (this.lang === 'pl' ? 'status do weryfikacji' : 'status to verify')}`;
     }
     if (gnomadEl) {
       gnomadEl.innerHTML = `<strong>gnomAD v4.1 (${sci.gnomad?.variantId || v.genomic_grch38 || 'GRCh38'}):</strong> AF = ${
-        sci.gnomad?.globalAF || '0.0000142'
+        sci.gnomad?.globalAF || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
       } — ${this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || ''}`;
     }
     if (structEl) {
-      structEl.innerHTML = `<strong>UniProt ${sci.structural3D?.uniprot || v.uniprotId || 'P38398'} (${
+      structEl.innerHTML = `<strong>UniProt ${sci.structural3D?.uniprot || v.uniprotId || '—'} (${
         sci.structural3D?.alphafoldModel || 'AlphaFold 3D'
       }):</strong> ${
         this.lang === 'pl'
@@ -1200,8 +1222,12 @@ class ClinicalGeneticsWorkspace {
     }
 
     // Provenance Table
-    const sources = c.integrityAndProvenance?.sources || CASES_DATA[DEFAULT_CASE_ID].integrityAndProvenance.sources;
-    if (provList && Array.isArray(sources)) {
+    const sources = c.integrityAndProvenance?.sources || [];
+    if (provList && !sources.length) {
+      provList.innerHTML = `<div class="gc-prov-row"><span class="gc-prov-status is-pending">${
+        this.lang === 'pl' ? 'Brak zweryfikowanych źródeł dla tego przypadku' : 'No verified sources for this case'
+      }</span></div>`;
+    } else if (provList && Array.isArray(sources)) {
       provList.innerHTML = sources
         .map(
           (s) => `
@@ -1240,6 +1266,8 @@ class ClinicalGeneticsWorkspace {
           `;
         })
         .join('');
+    } else if (pointsEl) {
+      pointsEl.innerHTML = '';
     }
 
     this.renderSimulator();
@@ -1369,69 +1397,29 @@ class ClinicalGeneticsWorkspace {
       return;
     }
 
-    // Default / Zestaw 11 (BRCA1) & Custom Cases
-    if (btnA) {
-      btnA.textContent =
-        this.lang === 'pl'
-          ? 'Scenariusz A: Potwierdzona mutacja germinalna (~70–75%)'
-          : 'Scenario A: Confirmed Germline Mutation (~70–75%)';
-    }
-    if (btnB) {
-      btnB.textContent =
-        this.lang === 'pl'
-          ? 'Scenariusz B: Wyłącznie mutacja somatyczna w guzie (~25–30%)'
-          : 'Scenario B: Somatic-Only Tumor Mutation (~25–30%)';
-    }
-
-    if (this.simScenario !== 'somatic') {
-      simBox.innerHTML =
-        this.lang === 'pl'
-          ? `
-        <strong style="color:var(--status-danger); display:block; margin-bottom:6px;">
-          ✓ Scenariusz A: Wariant potwierdzony w krwi obwodowej (Mutacja germinalna — zespół HBOC / choroba dziedziczna)
-        </strong>
-        <ul style="padding-left:18px; line-height:1.6;">
-          <li><strong>Probandka (III-3):</strong> Kwalifikacja do terapii celowanej (inhibitory PARP — olaparyb) oraz ścisłego nadzoru gruczołów piersiowych (MRI co 12 mies.).</li>
-          <li><strong>Rodzice (II-4 Czesław i II-5 Genowefa) oraz rodzeństwo (III-1, III-4):</strong> Pilne badanie kaskadowe ukierunkowane na znany wariant (50% ryzyka u krewnych I stopnia).</li>
-          <li><strong>Dzieci rodzeństwa (IV-1, IV-2 — bliźniaczki dwujajowe; IV-3, IV-4):</strong> Badanie kaskadowe po ukończeniu 18 r.ż., jeśli ich rodzic okaże się nosicielem (obie bliźniaczki dwujajowe badane osobno!).</li>
-          <li><strong>Niezależny tor cytogenetyczny (II-6 Wiesława):</strong> Nadal obowiązuje badanie kariotypu w kierunku zrównoważonej translokacji chromosomowej.</li>
-        </ul>
-      `
-          : `
-        <strong style="color:var(--status-danger); display:block; margin-bottom:6px;">
-          ✓ Scenario A: Variant confirmed in peripheral blood (Germline mutation — Hereditary syndrome)
-        </strong>
-        <ul style="padding-left:18px; line-height:1.6;">
-          <li><strong>Proband (III-3):</strong> Eligible for targeted therapy (PARP inhibitors) and intensive breast MRI surveillance.</li>
-          <li><strong>Parents (II-4, II-5) &amp; Siblings (III-1, III-4):</strong> Targeted cascade testing for the known familial variant (50% risk in 1st-degree relatives).</li>
-          <li><strong>Dizygotic Twins (IV-1, IV-2) &amp; Nephews (IV-3, IV-4):</strong> Predictive testing at age ≥18 if their parent tests positive (both dizygotic twins must be tested independently!).</li>
-          <li><strong>Independent Cytogenetic Track (II-6 Wiesława):</strong> Peripheral blood karyotype remains indicated due to 3 recurrent miscarriages.</li>
-        </ul>
-      `;
-    } else {
-      simBox.innerHTML =
-        this.lang === 'pl'
-          ? `
-        <strong style="color:var(--brand-primary); display:block; margin-bottom:6px;">
-          ✓ Scenariusz B: Wariant NIEOBECNY w krwi obwodowej (Wyłącznie mutacja somatyczna ograniczona do tkanki guza)
-        </strong>
-        <ul style="padding-left:18px; line-height:1.6;">
-          <li><strong>Probandka (III-3):</strong> Zachowuje korzyść terapeutyczną z inhibitorów PARP (wrażliwość guza na syntetyczną letalność), ale nie ma dziedzicznego zespołu BRCA1.</li>
-          <li><strong>Brak konieczności badań kaskadowych BRCA1 u krewnych:</strong> Rodzice (II-4, II-5), rodzeństwo (III-1, III-4) oraz bliźniaczki (IV-1, IV-2) mają 0% ryzyka odziedziczenia mutacji somatycznej guza.</li>
-          <li><strong>Uwaga na II tor genetyczny w rodzinie:</strong> Wykluczenie germinalnego BRCA1 u Katarzyny <u>nie wyklucza</u> aberracji chromosomowej u ciotki Wiesławy (II-6, 3 poronienia).</li>
-        </ul>
-      `
-          : `
-        <strong style="color:var(--brand-primary); display:block; margin-bottom:6px;">
-          ✓ Scenario B: Variant ABSENT in peripheral blood (Somatic-only mutation restricted to tumor tissue)
-        </strong>
-        <ul style="padding-left:18px; line-height:1.6;">
-          <li><strong>Proband (III-3):</strong> Retains therapeutic eligibility for PARP inhibitors, without germline HBOC transmission risk.</li>
-          <li><strong>No BRCA1 cascade testing required for relatives:</strong> Parents, siblings, and dizygotic twins have 0% risk from a somatic-only tumor mutation.</li>
-          <li><strong>Second genetic track remains active:</strong> Maternal aunt Wiesława (II-6, 3 spontaneous miscarriages) still represents a separate cytogenetic history.</li>
-        </ul>
-      `;
-    }
+    // Custom cases without their own `simulator`: neutral text only.
+    // (Previously the BRCA1 demo family — olaparib, III-3, II-6 Wiesława, twins — leaked into every custom case.)
+    const v = this.activeCase.variant || {};
+    const what = [v.gene, v.hgvs_c].filter(Boolean).join(' ') || (this.lang === 'pl' ? 'zmiana' : 'the variant');
+    if (btnA) btnA.textContent = this.lang === 'pl' ? 'Scenariusz A: zmiana konstytucyjna (germinalna)' : 'Scenario A: constitutional (germline) change';
+    if (btnB) btnB.textContent = this.lang === 'pl' ? 'Scenariusz B: zmiana wyłącznie somatyczna' : 'Scenario B: somatic-only change';
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    simBox.innerHTML =
+      this.simScenario !== 'somatic'
+        ? this.lang === 'pl'
+          ? `<strong style="display:block; margin-bottom:6px;">Scenariusz A: ${esc(what)} obecna w krwi obwodowej</strong>
+             <ul style="padding-left:18px; line-height:1.6;"><li>Zmiana może być dziedziczona — zakres badań u krewnych zależy od modelu dziedziczenia i decyzji lekarza genetyka.</li>
+             <li>Ten przypadek nie ma zdefiniowanych scenariuszy — szczegółowe zalecenia wymagają oceny klinicznej.</li></ul>`
+          : `<strong style="display:block; margin-bottom:6px;">Scenario A: ${esc(what)} present in peripheral blood</strong>
+             <ul style="padding-left:18px; line-height:1.6;"><li>The change may be heritable — the scope of family testing depends on the inheritance model and the clinical geneticist.</li>
+             <li>No scenarios are defined for this case — detailed recommendations require clinical review.</li></ul>`
+        : this.lang === 'pl'
+          ? `<strong style="display:block; margin-bottom:6px;">Scenariusz B: ${esc(what)} wyłącznie w materiale z guza</strong>
+             <ul style="padding-left:18px; line-height:1.6;"><li>Zmiana somatyczna nie jest dziedziczona — badania kaskadowe u krewnych nie wynikają z niej samej.</li>
+             <li>Wymaga potwierdzenia badaniem z krwi; ma zastosowanie tylko, gdy badano materiał nowotworowy.</li></ul>`
+          : `<strong style="display:block; margin-bottom:6px;">Scenario B: ${esc(what)} only in tumour tissue</strong>
+             <ul style="padding-left:18px; line-height:1.6;"><li>A somatic change is not inherited — it does not by itself indicate cascade testing.</li>
+             <li>Requires confirmation with a blood test; applies only when tumour tissue was tested.</li></ul>`;
   }
 
   renderDiagnosticTable() {

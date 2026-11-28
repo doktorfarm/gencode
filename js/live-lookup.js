@@ -1,0 +1,427 @@
+/**
+ * GenCode® — live database lookup (runs in the browser, no API keys).
+ *
+ * Small variants (gene + c. notation):
+ *   Ensembl VEP (GRCh38, MANE)  → genomic position, consequence, MANE transcript, p. notation, rsID, ClinVar VCV
+ *   NCBI ClinVar (E-utilities)  → current germline classification, review status (stars), conditions
+ *   gnomAD v4 GraphQL           → allele count / number / homozygotes (exomes + genomes)
+ * Copy-number variants (coordinates in the text):
+ *   Ensembl overlap on GRCh38 AND GRCh37 → which assembly matches the genes named in the report
+ *   NCBI ClinVar                         → overlapping copy-number records with reciprocal overlap
+ *
+ * Every value shown to the user comes from one of these responses; anything not found is reported as
+ * "not found" — nothing is guessed. ACMG classification is NOT computed here.
+ */
+
+const ENS38 = 'https://rest.ensembl.org';
+const ENS37 = 'https://grch37.rest.ensembl.org';
+const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+const GNOMAD = 'https://gnomad.broadinstitute.org/api';
+
+async function getJson(url, opts = {}, timeoutMs = 15000, attempt = 0) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal });
+    if (r.status === 429 && attempt < 4) {
+      clearTimeout(timer);
+      await new Promise((res) => setTimeout(res, 700 * (attempt + 1)));
+      return getJson(url, opts, timeoutMs, attempt + 1);
+    }
+    if (!r.ok && r.status !== 400) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const STARS = (status = '') => {
+  const s = status.toLowerCase();
+  if (s.includes('practice guideline')) return 4;
+  if (s.includes('expert panel')) return 3;
+  if (s.includes('multiple submitters, no conflicts')) return 2;
+  if (s.includes('single submitter') || s.includes('conflicting')) return 1;
+  return 0;
+};
+
+/* ---------------- parsing what the case gives us ---------------- */
+function parseTarget(c) {
+  const v = c.variant || {};
+  const genes = String(v.gene || '')
+    .split(/\s*\/\s*|\s*,\s*/)
+    .map((g) => g.trim().toUpperCase())
+    .filter((g) => /^[A-Z][A-Z0-9-]{1,14}$/.test(g));
+  const blob = [v.hgvs_c, v.genomic_grch38, v.transcript, c.rawText?.pl, c.rawText?.en].filter(Boolean).join(' \n ');
+  const hgvsC = (String(v.hgvs_c || '').match(/c\.[0-9_+*\-]+[A-Za-z0-9>_]*/) || blob.match(/c\.[0-9_+*\-]+(?:del|dup|ins|[ACGT]>[ACGT])[A-Za-z0-9]*/) || [])[0];
+  const hgvsNorm = hgvsC ? hgvsC.replace(/(del|dup)[ACGT]+$/i, '$1') : hgvsC;
+  const nm = (blob.match(/\bNM_\d+(?:\.\d+)?/) || [])[0];
+  const coord = blob.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–-]\s*([\d\s.,]+\d)/i);
+  const isDup = /duplikacj|duplication|copy number gain|\bdup\b/i.test(blob) && !/delecj|deletion/i.test(blob);
+  const asmHint = /GRCh37|hg19/i.test(blob) ? 'GRCh37' : /GRCh38|hg38/i.test(blob) ? 'GRCh38' : null;
+  return {
+    genes,
+    hgvsC: hgvsNorm,
+    nm,
+    cnv: coord ? { chr: coord[1].toUpperCase(), start: +coord[2].replace(/\D/g, ''), end: +coord[3].replace(/\D/g, ''), isDup } : null,
+    asmHint
+  };
+}
+
+/* ---------------- ClinVar ---------------- */
+async function clinvarSummaries(ids) {
+  if (!ids.length) return [];
+  const j = await getJson(`${EUTILS}/esummary.fcgi?db=clinvar&retmode=json&id=${ids.join(',')}`);
+  return (j.result?.uids || []).map((id) => j.result[id]).filter(Boolean);
+}
+async function clinvarSearch(term, retmax = 5) {
+  const j = await getJson(`${EUTILS}/esearch.fcgi?db=clinvar&retmode=json&retmax=${retmax}&term=${encodeURIComponent(term)}`);
+  return { count: +(j.esearchresult?.count || 0), ids: j.esearchresult?.idlist || [] };
+}
+const clinvarRecord = (x) => {
+  const g = x.germline_classification || {};
+  return {
+    accession: x.accession,
+    title: x.title,
+    classification: g.description || '—',
+    reviewStatus: g.review_status || '',
+    stars: STARS(g.review_status),
+    lastEvaluated: (g.last_evaluated || '').slice(0, 10).replace(/\//g, '-'),
+    conditions: (g.trait_set || []).map((t) => t.trait_name).filter((n) => n && !/not provided|not specified/i.test(n)).slice(0, 4),
+    url: x.accession ? `https://www.ncbi.nlm.nih.gov/clinvar/variation/${String(x.accession).replace(/^VCV0*/, '')}/` : ''
+  };
+};
+
+/* ---------------- VCF left-normalisation (VEP shifts indels 3', gnomAD/ClinVar store them 5') ---------------- */
+async function leftNormalize(vcf) {
+  const m = /^(\w+)-(\d+)-([ACGTN]+)-([ACGTN]+)$/.exec(vcf || '');
+  if (!m) return vcf;
+  let [, chr, pos, ref, alt] = m;
+  pos = +pos;
+  if (ref.length === alt.length) return vcf; // SNV/MNV: nothing to shift
+  const W = 200;
+  const from = Math.max(1, pos - W);
+  const j = await getJson(`${ENS38}/sequence/region/human/${chr}:${from}..${pos + ref.length}:1?content-type=application/json`);
+  const seq = (j.seq || '').toUpperCase();
+  const at = (p) => seq[p - from]; // 1-based genomic position -> base
+  for (let guard = 0; guard < W; guard++) {
+    if (ref.length && alt.length && ref.at(-1) === alt.at(-1)) {
+      ref = ref.slice(0, -1);
+      alt = alt.slice(0, -1);
+    } else if (!ref.length || !alt.length) {
+      pos -= 1;
+      const b = at(pos);
+      if (!b) break;
+      ref = b + ref;
+      alt = b + alt;
+    } else break;
+  }
+  while (ref.length > 1 && alt.length > 1 && ref[0] === alt[0]) {
+    ref = ref.slice(1);
+    alt = alt.slice(1);
+    pos += 1;
+  }
+  return `${chr}-${pos}-${ref}-${alt}`;
+}
+
+/* ---------------- small variant ---------------- */
+async function lookupSmallVariant(t, progress) {
+  const out = { kind: 'small', query: `${t.nm || t.genes[0]}:${t.hgvsC}` };
+  progress('Ensembl VEP');
+  const vepUrl = `${ENS38}/vep/human/hgvs/${encodeURIComponent(out.query)}?content-type=application/json&vcf_string=1&af_gnomade=1&af_gnomadg=1&mane=1&hgvs=1&pick=1`;
+  let vep;
+  try {
+    vep = await getJson(vepUrl, {}, 20000);
+  } catch (e) {
+    out.vepError = String(e.message || e);
+  }
+  if (Array.isArray(vep) && vep[0]) {
+    const r = vep[0];
+    const tc = (r.transcript_consequences || [])[0] || {};
+    const allele = tc.variant_allele;
+    const colo = (r.colocated_variants || []).filter((cv) => cv.id);
+    const withFreq = colo.find((cv) => cv.frequencies && allele && cv.frequencies[allele]);
+    const rs = colo.find((cv) => /^rs/.test(cv.id));
+    const vcvs = [...new Set(colo.flatMap((cv) => cv.var_synonyms?.ClinVar || []).filter((s) => /^VCV/.test(s)))];
+    out.vep = {
+      assembly: r.assembly_name,
+      vcf: r.vcf_string,
+      consequence: r.most_severe_consequence,
+      impact: tc.impact,
+      transcript: tc.mane_select || tc.transcript_id,
+      hgvsc: tc.hgvsc,
+      hgvsp: tc.hgvsp ? decodeURIComponent(tc.hgvsp.split(':')[1] || '') : '',
+      rsid: rs?.id || '',
+      vcvs,
+      gene: tc.gene_symbol || '',
+      freqVep: withFreq ? { exome: withFreq.frequencies[allele].gnomade, genome: withFreq.frequencies[allele].gnomadg } : null
+    };
+  } else if (vep && vep.error) {
+    out.vepError = vep.error;
+  }
+
+  // ClinVar: candidates = every VCV co-located per VEP (an rsID can cover several alleles/haplotypes)
+  // + a gene/notation search. Only a record whose own HGVS equals the variant is accepted.
+  progress('ClinVar');
+  try {
+    const cForms = [...new Set([t.hgvsC, (out.vep?.hgvsc || '').split(':')[1]].filter(Boolean).map((x) => x.replace(/(del|dup)[ACGT]+$/i, '$1')))];
+    const ids = new Set((out.vep?.vcvs || []).map((a) => String(+a.replace(/^VCV/, ''))).slice(0, 25));
+    const gene0 = out.vep?.gene || t.genes[0];
+    if (gene0) for (const id of (await clinvarSearch(`${gene0}[gene] AND "${cForms[0]}"`, 20)).ids) ids.add(id);
+    const recs = (await clinvarSummaries([...ids].slice(0, 45))).map(clinvarRecord);
+    const isExact = (title = '') => cForms.some((cf) => title.includes(`):${cf} `) || title.endsWith(`):${cf}`));
+    out.clinvar = recs.find((r) => isExact(r.title)) || null;
+    out.clinvarCandidates = recs.length;
+  } catch (e) {
+    out.clinvarError = String(e.message || e);
+  }
+
+  // gnomAD v4 (GRCh38 VCF string from VEP)
+  if (out.vep?.vcf && out.vep.assembly === 'GRCh38') {
+    progress('gnomAD');
+    try {
+      try {
+        out.vep.vcf = await leftNormalize(out.vep.vcf);
+      } catch (e) {
+        /* keep VEP's representation */
+      }
+      const q = `{variant(variantId:"${out.vep.vcf}",dataset:gnomad_r4){variant_id rsids exome{ac an homozygote_count} genome{ac an homozygote_count}}}`;
+      const j = await getJson(GNOMAD, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: q }) });
+      const gv = j.data?.variant;
+      if (gv) {
+        const ac = (gv.exome?.ac || 0) + (gv.genome?.ac || 0);
+        const an = (gv.exome?.an || 0) + (gv.genome?.an || 0);
+        const hom = (gv.exome?.homozygote_count || 0) + (gv.genome?.homozygote_count || 0);
+        out.gnomad = { found: true, id: gv.variant_id, ac, an, hom, af: an ? ac / an : 0 };
+        if (!out.vep.rsid && Array.isArray(gv.rsids) && gv.rsids[0]) out.vep.rsid = gv.rsids[0];
+      } else {
+        out.gnomad = { found: false, id: out.vep.vcf };
+      }
+    } catch (e) {
+      out.gnomadError = String(e.message || e);
+    }
+  }
+  return out;
+}
+
+/* ---------------- copy-number variant ---------------- */
+async function genesInRegion(base, cnv) {
+  const url = `${base}/overlap/region/human/${cnv.chr}:${cnv.start}-${cnv.end}?feature=gene;biotype=protein_coding;content-type=application/json`;
+  const j = await getJson(url);
+  return Array.isArray(j) ? [...new Set(j.map((g) => g.external_name).filter(Boolean))] : [];
+}
+const recip = (a1, a2, b1, b2) => {
+  const ov = Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+  return ov ? Math.min(ov / (a2 - a1), ov / (b2 - b1)) : 0;
+};
+
+async function lookupCnv(t, progress) {
+  const { cnv } = t;
+  const out = { kind: 'cnv', cnv: { ...cnv, sizeKb: Math.round((cnv.end - cnv.start) / 1000) } };
+  progress('Ensembl (GRCh38 / GRCh37)');
+  const [g38, g37] = await Promise.all([genesInRegion(ENS38, cnv).catch(() => null), genesInRegion(ENS37, cnv).catch(() => null)]);
+  out.genes = { GRCh38: g38, GRCh37: g37 };
+  // A report gene "matches" an assembly when it overlaps there (SLCO1B3 also appears as the read-through SLCO1B3-SLCO1B7)
+  const score = (list) =>
+    list ? t.genes.reduce((n, g) => n + (list.includes(g) ? 1 : list.some((x) => x.split('-').includes(g)) ? 0.5 : 0), 0) : -1;
+  const s38 = score(g38);
+  const s37 = score(g37);
+  out.assembly = t.asmHint || (s37 > s38 ? 'GRCh37' : 'GRCh38');
+  out.assemblyInferred = !t.asmHint;
+  out.assemblyNote =
+    t.genes.length && s37 !== s38
+      ? `Koordynaty pasują do genów z opisu (${t.genes.join(', ')}) w ${s37 > s38 ? 'GRCh37' : 'GRCh38'}`
+      : '';
+
+  progress('ClinVar (CNV)');
+  try {
+    const pos = out.assembly === 'GRCh37' ? 'chrpos37' : 'chrpos38';
+    const type = cnv.isDup ? '"copy number gain"[Type of variation]' : '"copy number loss"[Type of variation]';
+    const { count, ids } = await clinvarSearch(`${cnv.chr}[chr] AND ${cnv.start}:${cnv.end}[${pos}] AND ${type}`, 20);
+    const sums = await clinvarSummaries(ids);
+    const rows = sums
+      .map((x) => {
+        const loc = (x.variation_set?.[0]?.variation_loc || []).find((l) => l.assembly_name === out.assembly);
+        const r = clinvarRecord(x);
+        r.overlap = loc ? recip(cnv.start, cnv.end, +loc.start, +loc.stop) : 0;
+        return r;
+      })
+      .sort((a, b) => b.overlap - a.overlap)
+      .slice(0, 5);
+    out.clinvar = { count, rows };
+  } catch (e) {
+    out.clinvarError = String(e.message || e);
+  }
+  return out;
+}
+
+/* ---------------- public API ---------------- */
+export async function liveLookup(c, onProgress = () => {}) {
+  const t = parseTarget(c);
+  const checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  try {
+    if (t.hgvsC && (t.genes.length || t.nm)) return { checkedAt, ...(await lookupSmallVariant(t, onProgress)) };
+    if (t.cnv && t.cnv.end > t.cnv.start) return { checkedAt, ...(await lookupCnv(t, onProgress)) };
+    return { checkedAt, kind: 'none', note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
+  } catch (e) {
+    return { checkedAt, kind: 'error', error: String(e.message || e) };
+  }
+}
+
+const fmtAf = (af) => (af === 0 ? '0' : af < 0.0001 ? af.toExponential(2) : af.toPrecision(3));
+const both = (pl, en = pl) => ({ pl, en });
+
+/** Writes the live results into the case (only fields backed by a database response). */
+export function applyLiveData(c, live) {
+  if (!live) return c;
+  c.live = live;
+  c.variant = c.variant || {};
+  c.scienceAnalysis = c.scienceAnalysis || {};
+  c.integrityAndProvenance = c.integrityAndProvenance || {};
+  c.dashboardTelemetry = c.dashboardTelemetry || {};
+  const when = `na żywo ${live.checkedAt}`;
+  const sources = [];
+  const notes = [];
+
+  if (live.kind === 'small') {
+    const v = live.vep;
+    if (v) {
+      c.variant.transcript = v.transcript || c.variant.transcript;
+      if (v.hgvsp) c.variant.hgvs_p = v.hgvsp;
+      c.variant.genomic_grch38 = `${v.vcf} (${v.assembly})`;
+      c.variant.rsid = v.rsid || 'brak rsID';
+      c.variant.consequence = both(
+        `${v.consequence} (wpływ: ${v.impact || '—'}) — Ensembl VEP, ${v.transcript || ''}`,
+        `${v.consequence} (impact: ${v.impact || '—'}) — Ensembl VEP, ${v.transcript || ''}`
+      );
+      sources.push({ db: 'Ensembl VEP', version: v.assembly, id: v.vcf, status: `Sprawdzono ${when}` });
+    } else {
+      sources.push({ db: 'Ensembl VEP', version: 'GRCh38', id: live.query, status: `Nie rozpoznano wariantu (${live.vepError || 'brak wyniku'})` });
+      notes.push(`Ensembl VEP nie rozpoznał zapisu „${live.query}” — sprawdź transkrypt i notację HGVS.`);
+    }
+
+    const cv = live.clinvar;
+    c.scienceAnalysis.clinvar = cv
+      ? {
+          variationId: cv.accession,
+          significance: `${cv.classification}${cv.conditions.length ? ` — ${cv.conditions.join('; ')}` : ''}`,
+          stars: cv.stars ? `${'★'.repeat(cv.stars)}${'☆'.repeat(4 - cv.stars)} (${cv.reviewStatus}${cv.lastEvaluated ? `, ocena ${cv.lastEvaluated}` : ''})` : cv.reviewStatus || 'brak gwiazdek',
+          url: cv.url
+        }
+      : { variationId: '—', significance: live.clinvarError ? `błąd zapytania (${live.clinvarError})` : 'nie znaleziono w ClinVar', stars: '' };
+    sources.push({
+      db: 'ClinVar',
+      version: 'NCBI E-utilities',
+      id: cv?.accession || live.query,
+      status: cv ? `${cv.classification} • sprawdzono ${when}` : live.clinvarError ? `Błąd zapytania — do weryfikacji` : `Nie znaleziono — sprawdzono ${when}`
+    });
+
+    const g = live.gnomad;
+    if (g) {
+      c.scienceAnalysis.gnomad = g.found
+        ? {
+            variantId: g.id,
+            globalAF: `${fmtAf(g.af)} (AC ${g.ac} / AN ${g.an}, homozygoty: ${g.hom})`,
+            summaryPl: `gnomAD v4 (eksomy + genomy), sprawdzono ${when}.`,
+            summaryEn: `gnomAD v4 (exomes + genomes), checked live ${live.checkedAt}.`
+          }
+        : {
+            variantId: g.id,
+            globalAF: 'nieobecny w gnomAD v4',
+            summaryPl: `Wariantu nie ma w gnomAD v4 (sprawdzono ${when}).`,
+            summaryEn: `Variant absent from gnomAD v4 (checked live ${live.checkedAt}).`
+          };
+      sources.push({ db: 'gnomAD', version: 'v4 (GraphQL)', id: g.id, status: g.found ? `AF ${fmtAf(g.af)} • sprawdzono ${when}` : `Nieobecny • sprawdzono ${when}` });
+      c.dashboardTelemetry.cond1 = {
+        title: both('Częstość gnomAD v4', 'gnomAD v4 frequency'),
+        sub: both(g.found ? `AC ${g.ac} / AN ${g.an}` : 'nieobecny w bazie', g.found ? `AC ${g.ac} / AN ${g.an}` : 'absent'),
+        val: g.found ? fmtAf(g.af) : '0',
+        unit: 'AF',
+        activeTick: 2
+      };
+    } else if (live.gnomadError) {
+      sources.push({ db: 'gnomAD', version: 'v4', id: v?.vcf || '—', status: 'Błąd zapytania — do weryfikacji' });
+    }
+
+    c.dashboardTelemetry.card2 = {
+      title: both('ClinVar (na żywo)', 'ClinVar (live)'),
+      sub: cv ? cv.accession : 'nie znaleziono',
+      badgeVal: cv ? cv.classification.split(/[/;,]/)[0].trim().slice(0, 18) : '—',
+      badgeUnit: cv && cv.stars ? '★'.repeat(cv.stars) : ' '
+    };
+  }
+
+  if (live.kind === 'cnv') {
+    const asm = live.assembly;
+    const genes = live.genes?.[asm] || [];
+    c.variant.genomic_grch38 = `chr${live.cnv.chr}:${live.cnv.start}–${live.cnv.end} (${asm}${live.assemblyInferred ? ', wywnioskowane' : ''})`;
+    c.variant.consequence = both(
+      `Geny kodujące białka w regionie (${asm}, Ensembl): ${genes.join(', ') || 'brak'} • ${live.cnv.sizeKb} kb`,
+      `Protein-coding genes in region (${asm}, Ensembl): ${genes.join(', ') || 'none'} • ${live.cnv.sizeKb} kb`
+    );
+    if (live.assemblyInferred) {
+      const other = asm === 'GRCh37' ? 'GRCh38' : 'GRCh37';
+      notes.push(
+        `Opis nie podaje genomu referencyjnego. ${live.assemblyNote || ''}. W ${other} ten sam zakres obejmuje: ${(live.genes?.[other] || []).join(', ') || '—'}.`
+      );
+    }
+    sources.push({ db: 'Ensembl overlap', version: asm, id: `chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end}`, status: `Sprawdzono ${when}` });
+
+    const rows = live.clinvar?.rows || [];
+    const best = rows[0];
+    c.scienceAnalysis.clinvar = live.clinvar
+      ? {
+          variationId: best ? best.accession : '—',
+          significance: best
+            ? `${live.clinvar.count} nakładających się CNV w ClinVar; najbliższy: ${best.classification} (wzajemne pokrycie ${Math.round(best.overlap * 100)}%)`
+            : `brak nakładających się CNV tego typu w ClinVar`,
+          stars: best && best.stars ? '★'.repeat(best.stars) : ''
+        }
+      : { variationId: '—', significance: `błąd zapytania (${live.clinvarError})`, stars: '' };
+    rows.forEach((r) =>
+      sources.push({ db: 'ClinVar CNV', version: asm, id: r.accession, status: `${r.classification} • pokrycie ${Math.round(r.overlap * 100)}%` })
+    );
+    if (!rows.length) sources.push({ db: 'ClinVar CNV', version: asm, id: '—', status: live.clinvarError ? 'Błąd zapytania — do weryfikacji' : `Brak nakładających się CNV — sprawdzono ${when}` });
+    c.scienceAnalysis.gnomad = {
+      variantId: '—',
+      globalAF: 'CNV — nie sprawdzano',
+      summaryPl: 'Częstość CNV (gnomAD-SV) nie jest sprawdzana automatycznie.',
+      summaryEn: 'CNV frequency (gnomAD-SV) is not checked automatically.'
+    };
+    c.dashboardTelemetry.card2 = {
+      title: both('ClinVar CNV (na żywo)', 'ClinVar CNV (live)'),
+      sub: `${live.clinvar?.count ?? '—'} nakładających się`,
+      badgeVal: best ? best.classification.split(/[/;,]/)[0].trim().slice(0, 18) : '—',
+      badgeUnit: best ? `${Math.round(best.overlap * 100)}%` : ' '
+    };
+  }
+
+  if (live.kind === 'none' || live.kind === 'error') {
+    // nothing could be looked up: never keep model-written database values
+    c.scienceAnalysis.clinvar = { variationId: '—', significance: live.kind === 'none' ? 'nie sprawdzono — brak notacji c. lub koordynat' : 'nie sprawdzono — błąd połączenia', stars: '' };
+    c.scienceAnalysis.gnomad = { variantId: '—', globalAF: 'nie sprawdzono', summaryPl: '', summaryEn: '' };
+  }
+  if (live.kind === 'none') {
+    sources.push({ db: 'ClinVar / gnomAD', version: '—', id: '—', status: 'Nie sprawdzono — w opisie brak notacji c. lub koordynat' });
+  }
+  if (live.kind === 'error') {
+    sources.push({ db: 'Bazy danych', version: '—', id: '—', status: `Błąd połączenia (${live.error}) — do weryfikacji` });
+  }
+
+  sources.push({ db: 'ACMG/AMP', version: '—', id: '—', status: 'Nie oceniano automatycznie — klasyfikacja z wyniku laboratorium' });
+  c.integrityAndProvenance.sources = sources;
+  if (notes.length) {
+    const prev = c.integrityAndProvenance.uncertaintyNote || {};
+    c.integrityAndProvenance.uncertaintyNote = both(`${notes.join(' ')} ${prev.pl || ''}`.trim(), `${notes.join(' ')} ${prev.en || ''}`.trim());
+  }
+  if (live.kind === 'small' || live.kind === 'cnv') {
+    const cvd = c.integrityAndProvenance.classificationVsDiagnosis || {};
+    c.integrityAndProvenance.classificationVsDiagnosis = both(
+      String(cvd.pl || '').replace(/Nie sprawdzono ClinVar, gnomAD ani kryteriów ACMG/, `ClinVar i ${live.kind === 'cnv' ? 'Ensembl' : 'gnomAD'} sprawdzono na żywo (${live.checkedAt}, Poziom 3); kryteriów ACMG nie oceniano`) ||
+        `Dane ClinVar/${live.kind === 'cnv' ? 'Ensembl' : 'gnomAD'} sprawdzono na żywo (${live.checkedAt}); kryteriów ACMG nie oceniano automatycznie.`,
+      String(cvd.en || '').replace(/ClinVar, gnomAD and ACMG criteria were NOT checked/, `ClinVar and ${live.kind === 'cnv' ? 'Ensembl' : 'gnomAD'} were checked live (${live.checkedAt}, Level 3); ACMG criteria were not assessed`) ||
+        `ClinVar/${live.kind === 'cnv' ? 'Ensembl' : 'gnomAD'} were checked live (${live.checkedAt}); ACMG criteria were not assessed automatically.`
+    );
+  }
+  c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
+  return c;
+}
