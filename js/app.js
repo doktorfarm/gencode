@@ -15,7 +15,7 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=5';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=6';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
 import { redactImage } from './image-redact.js?v=3';
 
@@ -375,6 +375,8 @@ class ClinicalGeneticsWorkspace {
     document.getElementById('ai-code-input')?.addEventListener('change', () => this.refreshAiBox());
     document.getElementById('custom-case-textarea')?.addEventListener('input', () => {
       if (this.uploadedImageBase64) this.resetCaseFileState();
+      const rev = document.getElementById('case-review');
+      if (rev && !rev.hidden) this.renderCaseReview();
     });
     document.getElementById('btn-run-case-analysis')?.addEventListener('click', () => {
       this.handleAnalyzeCustomCase();
@@ -717,6 +719,8 @@ class ClinicalGeneticsWorkspace {
     }
     const info = document.getElementById('case-file-info');
     if (info) info.textContent = '';
+    const rev = document.getElementById('case-review');
+    if (rev) { rev.hidden = true; rev.innerHTML = ''; }
     const err = document.getElementById('gc-case-error');
     if (err) err.hidden = true;
     const label = document.getElementById('btn-run-case-label');
@@ -905,15 +909,32 @@ class ClinicalGeneticsWorkspace {
       const n = red.covered;
       const plPlural = n === 1 ? 'miejsce' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'miejsca' : 'miejsc';
       const covered = L ? `zamalowano ${n} ${plPlural}` : `${n} area(s) blacked out`;
+      const readable = red.text && red.text.replace(/\s/g, '').length >= 40;
+
+      if (readable) {
+        // TRANSCRIBE → CHECK → ANALYSE: show the OCR text for correction; the photo itself never leaves the browser
+        if (textarea) textarea.value = red.text;
+        this.renderCaseReview();
+        if (info) {
+          info.textContent = L
+            ? `${file.name}: przepisano tekst ze zdjęcia (pewność OCR ${red.confidence}%) • ${covered}. Sprawdź tekst poniżej, popraw pomyłki i kliknij „Sprawdziłem — analizuj”.${code ? ' Do AI trafi tylko ten tekst, nie zdjęcie.' : ''}`
+            : `${file.name}: text transcribed from the photo (OCR confidence ${red.confidence}%) • ${covered}. Check the text below, fix mistakes and click “Checked — analyse”.${code ? ' Only this text is sent to the AI, not the photo.' : ''}`;
+        }
+        if (label) label.textContent = L ? 'Sprawdziłem — analizuj' : 'Checked — analyse';
+        textarea?.focus();
+        return;
+      }
+
+      // OCR could not read enough text
       if (code) {
-        // keep only the redacted image; wait for an explicit click before it goes to the AI
+        // fall back to the blacked-out image for the AI reader — only after an explicit click
         this.uploadedImageBase64 = red.base64;
-        this.pendingOcrText = red.text || ''; // redacted text of the photo, kept for the database lookup
+        this.pendingOcrText = red.text || '';
         this.uploadedImageMimeType = red.mime;
         if (info) {
           info.textContent = L
-            ? `${file.name}: ${covered} (PESEL / dane osobowe). Sprawdź podgląd poniżej — dopiero po kliknięciu „Wyślij do analizy AI” zamalowany obraz zostanie wysłany.`
-            : `${file.name}: ${covered}. Check the preview below — the blacked-out image is sent only after you click “Send to AI analysis”.`;
+            ? `${file.name}: nie udało się przepisać tekstu, ${covered}. Sprawdź podgląd poniżej — dopiero po kliknięciu „Wyślij do analizy AI” zamalowany obraz zostanie wysłany.`
+            : `${file.name}: could not transcribe the text, ${covered}. Check the preview below — the blacked-out image is sent only after you click “Send to AI analysis”.`;
         }
         if (label) label.textContent = L ? 'Wyślij do analizy AI' : 'Send to AI analysis';
         if (red.covered === 0 && errEl) {
@@ -924,19 +945,44 @@ class ClinicalGeneticsWorkspace {
         }
         return;
       }
-      // no AI code: use the (redacted) OCR text for the local analysis
-      if (!red.text || red.text.replace(/\s/g, '').length < 20) {
-        if (errEl) {
-          errEl.textContent = L ? 'Nie udało się odczytać tekstu ze zdjęcia. Zrób ostrzejsze zdjęcie, wgraj PDF albo wpisz kod AI.' : 'Could not read text from the photo. Take a sharper photo, upload a PDF or enter an AI code.';
-          errEl.hidden = false;
-        }
-        return;
+      if (errEl) {
+        errEl.textContent = L ? 'Nie udało się odczytać tekstu ze zdjęcia. Zrób ostrzejsze zdjęcie, wgraj PDF albo wpisz kod AI.' : 'Could not read text from the photo. Take a sharper photo, upload a PDF or enter an AI code.';
+        errEl.hidden = false;
       }
-      if (textarea) textarea.value = red.text;
-      if (info) info.textContent = `${file.name}: ${L ? 'odczytano tekst ze zdjęcia (OCR' : 'text read from the photo (OCR'}, ${L ? 'pewność' : 'confidence'} ${red.confidence}%) • ${covered}`;
+      return;
     }
     if (label) label.textContent = L ? 'Analizowanie…' : 'Analysing…';
     await this.handleAnalyzeCustomCase();
+  }
+
+  /** Highlights what the analysis will use (gene, c. notation, coordinates, zygosity) so OCR mistakes are easy to spot. */
+  renderCaseReview() {
+    const box = document.getElementById('case-review');
+    const text = document.getElementById('custom-case-textarea')?.value || '';
+    if (!box) return;
+    const L = this.lang === 'pl';
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const uniq = (arr) => [...new Set(arr)];
+    const hgvs = uniq((text.match(/\bc\.[0-9_+*\-]+(?:del|dup|ins|[ACGTacgt]>[ACGTacgt])[A-Za-z0-9]*/g) || []).slice(0, 4));
+    const prot = uniq((text.match(/\bp\.\(?[A-Z][a-z]{2}\d+[A-Za-z*=]+[\w*]*\)?/g) || []).slice(0, 3));
+    const nm = uniq((text.match(/\bNM_\d+\.\d+/g) || []).slice(0, 3));
+    const coords = uniq((text.match(/arr\s*\[[^\]]+\][^\s]*\([\d,_\-–]+\)x\d|chr\.?\s*(?:\d{1,2}|X|Y)\s*:\s*(?:g\.)?[\d\s.,]+[–\-_][\d\s.,]*\d/gi) || []).slice(0, 3));
+    const genes = uniq((text.match(/\b[A-Z][A-Z0-9]{1,8}\d[A-Z0-9]*\b|\b(?:BRCA1|BRCA2|CFTR|TP53|APC|RET|NF1|DMD|FMR1|PAH|HBB|GJB2|MECP2|HTT|RERE)\b/g) || [])
+      .filter((g) => !/^(NM|NC|NGS|MLPA|GRCH\d+|HG\d+|RS\d+|VCV\d+|COVID\d*)$/i.test(g))).slice(0, 6);
+    const zyg = (text.match(/\b(homozygot|heterozygot|hemizygot)\p{L}*/iu) || [])[0];
+    const chip = (label, vals, warnIfEmpty) =>
+      `<span class="gc-rev-chip${!vals.length && warnIfEmpty ? ' is-missing' : ''}"><b>${label}:</b> ${vals.length ? vals.map(esc).join(', ') : (L ? 'nie znaleziono' : 'not found')}</span>`;
+    const hasVariant = hgvs.length || coords.length;
+    box.innerHTML =
+      `<div class="gc-rev-title">${L ? 'Co analiza odczyta z tekstu' : 'What the analysis will read'}</div>` +
+      chip(L ? 'Gen' : 'Gene', genes, true) +
+      chip(L ? 'Wariant (c.)' : 'Variant (c.)', hgvs, !coords.length) +
+      (prot.length ? chip(L ? 'Białko (p.)' : 'Protein (p.)', prot) : '') +
+      (nm.length ? chip(L ? 'Transkrypt' : 'Transcript', nm) : '') +
+      chip(L ? 'Koordynaty (CNV)' : 'Coordinates (CNV)', coords, !hgvs.length) +
+      (zyg ? chip(L ? 'Zygotyczność' : 'Zygosity', [zyg]) : '') +
+      (hasVariant ? '' : `<div class="gc-rev-warn">${L ? 'Nie znaleziono zapisu c. ani koordynat — sprawdź, czy OCR dobrze odczytał wynik (np. „c.” jako „e.”, „O” zamiast „0”).' : 'No c. notation or coordinates found — check the OCR (e.g. “c.” read as “e.”, “O” instead of “0”).'}</div>`);
+    box.hidden = false;
   }
 
   /** Live ClinVar / Ensembl / gnomAD lookup; results replace any guessed database values. */
@@ -1335,6 +1381,29 @@ class ClinicalGeneticsWorkspace {
         sci.gnomad?.globalAF || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
       } — ${this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || ''}`;
     }
+    // In-silico predictors (Ensembl VEP plugins) — evidence only
+    const predEl = document.getElementById('pro-science-predictors');
+    if (predEl) {
+      const pr = sci.predictors;
+      const escP = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+      if (pr && Array.isArray(pr.rows) && pr.rows.length) {
+        const pl = this.lang === 'pl';
+        predEl.innerHTML = `<table class="gc-pred-table"><thead><tr><th>${pl ? 'Predyktor' : 'Predictor'}</th><th>${pl ? 'Wynik' : 'Score'}</th><th>${pl ? 'Sugerowany dowód' : 'Suggested evidence'}</th></tr></thead><tbody>${pr.rows
+          .map((r) => `<tr><td>${escP(r.name)}</td><td>${escP(r.value)}</td><td>${r.code ? `<span class="gc-pred-${r.code === 'PP3' ? 'pp3' : 'bp4'}">${escP(r.code)}</span> ${escP(r.strength)}` : '—'}</td></tr>`)
+          .join('')}</tbody></table><small>${escP(pr.note)}</small>`;
+        predEl.hidden = false;
+      } else {
+        predEl.innerHTML = '';
+        predEl.hidden = true;
+      }
+    }
+    const structLabel = document.getElementById('pro-structure-label');
+    if (structLabel) {
+      structLabel.textContent = Array.isArray(sci.omim) && sci.omim.length
+        ? (this.lang === 'pl' ? 'OMIM — choroby genu i dziedziczenie' : 'OMIM — gene diseases & inheritance')
+        : (this.lang === 'pl' ? 'Architektura domenowa białka (UniProt / AlphaFold 3D)' : 'Protein domain architecture (UniProt / AlphaFold 3D)');
+    }
+
     if (structEl && Array.isArray(sci.omim) && sci.omim.length) {
       // OMIM (live: Ensembl MIM morbid + Monarch inheritance) — links only for validated 6-digit MIM numbers
       const pl = this.lang === 'pl';

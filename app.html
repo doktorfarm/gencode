@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=gencode9" />
-  <link rel="stylesheet" href="./theme-landing.css?v=13" />
+  <link rel="stylesheet" href="./theme-landing.css?v=14" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -965,13 +965,14 @@
 
               <div class="science-3col" style="grid-template-columns: 1fr; gap: 12px;">
                 <div class="science-subcard">
-                  <div class="subcard-label">ClinVar &amp; populacyjna baza gnomAD v4.1</div>
+                  <div class="subcard-label">ClinVar, gnomAD v4 i predyktory in silico</div>
                   <p id="pro-science-clinvar" class="subcard-text"></p>
                   <p id="pro-science-gnomad" class="subcard-text" style="margin-top:6px;"></p>
+                  <div id="pro-science-predictors" class="gc-predictors" hidden></div>
                 </div>
 
                 <div class="science-subcard">
-                  <div class="subcard-label">Architektura domenowa białka (UniProt / AlphaFold 3D)</div>
+                  <div class="subcard-label" id="pro-structure-label">Architektura domenowa białka (UniProt / AlphaFold 3D)</div>
                   <p id="pro-science-structure" class="subcard-text"></p>
                   <div class="domain-track" id="pro-domain-track"></div>
                 </div>
@@ -1020,6 +1021,7 @@
           <label class="form-label" for="custom-case-textarea">
             …albo wklej tekst wyniku / opis przypadku
           </label>
+          <div id="case-review" class="gc-case-review" aria-live="polite" hidden></div>
           <textarea id="custom-case-textarea" class="form-textarea" placeholder="Wklej treść zadania lub opis pacjenta, np.: Pacjentka 34 l., trzy poronienia samoistne, lub opis rodziny z chorobą monogenową / wariantem HGVS..."></textarea>
 
           <div class="gc-ai-box" id="gc-ai-box" hidden>
@@ -1035,10 +1037,10 @@
             <input id="case-image-input" type="file" accept=".pdf,application/pdf,image/*,.txt,text/plain" class="hidden" />
             <div style="font-size: 1.5rem; margin-bottom: 6px;">📄</div>
             <div style="font-size: 0.84rem; font-weight: 700; color: var(--text-primary);">
-              Kliknij lub upuść tu plik — analiza ruszy sama
+              Kliknij lub upuść tu plik z wynikiem
             </div>
             <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">
-              PDF z laboratorium, zdjęcie (JPG/PNG) lub plik tekstowy. Plik jest odczytywany w przeglądarce. PESEL i dane osobowe są usuwane, zanim cokolwiek zostanie wysłane.
+              PDF z laboratorium — analiza ruszy od razu. Zdjęcie lub skan — najpierw zobaczysz przepisany tekst do sprawdzenia. Plik jest odczytywany w przeglądarce; PESEL i dane osobowe są usuwane, zanim cokolwiek zostanie wysłane.
             </div>
             <div id="case-file-info" class="gc-file-info" aria-live="polite"></div>
             <img id="case-image-preview" class="upload-preview hidden" alt="Podgląd pliku z wynikiem" />
@@ -1068,7 +1070,7 @@
   </button>
 
   <script src="./js/ui-enhancements.js?v=6" defer></script>
-  <script type="module" src="./js/app.js?v=gencode29"></script>
+  <script type="module" src="./js/app.js?v=gencode30"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">

@@ -226,12 +226,59 @@ async function leftNormalize(vcf) {
   return `${chr}-${pos}-${ref}-${alt}`;
 }
 
+/* ---------------- in-silico predictors (Ensembl VEP plugins, no key) ----------------
+ * Thresholds: REVEL / CADD — ClinGen SVI calibration (Pejaver et al., AJHG 2022);
+ * SpliceAI — ClinGen SVI splicing (Walker et al., AJHG 2023); AlphaMissense — model's own classes.
+ * Shown as evidence only (PP3/BP4 strength suggestion), never as a classification.
+ */
+function shapePredictors(tc) {
+  if (!tc) return null;
+  const out = {};
+  const am = tc.alphamissense;
+  if (am && typeof am.am_pathogenicity === 'number') out.alphaMissense = { score: am.am_pathogenicity, cls: am.am_class };
+  if (typeof tc.revel === 'number') out.revel = tc.revel;
+  if (typeof tc.cadd_phred === 'number') out.cadd = tc.cadd_phred;
+  if (tc.spliceai && typeof tc.spliceai === 'object') {
+    const ds = ['DS_AG', 'DS_AL', 'DS_DG', 'DS_DL'].map((k) => +tc.spliceai[k] || 0);
+    out.spliceAI = Math.max(...ds);
+  }
+  if (tc.sift_prediction) out.sift = { pred: tc.sift_prediction, score: tc.sift_score };
+  if (tc.polyphen_prediction) out.polyphen = { pred: tc.polyphen_prediction, score: tc.polyphen_score };
+  return Object.keys(out).length ? out : null;
+}
+function predictorEvidence(p) {
+  const rows = [];
+  const lvl = (code, strength) => ({ code, strength });
+  if (p.revel !== undefined) {
+    const r = p.revel;
+    const e = r >= 0.932 ? lvl('PP3', 'silne') : r >= 0.773 ? lvl('PP3', 'umiarkowane') : r >= 0.644 ? lvl('PP3', 'wspierające')
+      : r <= 0.016 ? lvl('BP4', 'silne') : r <= 0.183 ? lvl('BP4', 'umiarkowane') : r <= 0.29 ? lvl('BP4', 'wspierające') : null;
+    rows.push({ name: 'REVEL', value: r.toFixed(3), evidence: e });
+  }
+  if (p.cadd !== undefined) {
+    const c = p.cadd;
+    const e = c >= 28.1 ? lvl('PP3', 'umiarkowane') : c >= 25.3 ? lvl('PP3', 'wspierające') : c <= 17.3 ? lvl('BP4', 'umiarkowane') : c <= 22.7 ? lvl('BP4', 'wspierające') : null;
+    rows.push({ name: 'CADD (phred)', value: c.toFixed(1), evidence: e });
+  }
+  if (p.alphaMissense) {
+    const a = p.alphaMissense;
+    rows.push({ name: 'AlphaMissense', value: `${a.score.toFixed(3)} (${String(a.cls || '').replace('_', ' ')})`, evidence: null });
+  }
+  if (p.spliceAI !== undefined) {
+    const d = p.spliceAI;
+    rows.push({ name: 'SpliceAI (maks. Δ)', value: d.toFixed(2), evidence: d >= 0.2 ? lvl('PP3', 'wspierające (splicing)') : d <= 0.1 ? lvl('BP4', 'wspierające (splicing)') : null });
+  }
+  if (p.sift) rows.push({ name: 'SIFT', value: `${p.sift.pred}${p.sift.score !== undefined ? ` (${p.sift.score})` : ''}`, evidence: null });
+  if (p.polyphen) rows.push({ name: 'PolyPhen-2', value: `${p.polyphen.pred}${p.polyphen.score !== undefined ? ` (${p.polyphen.score})` : ''}`, evidence: null });
+  return rows;
+}
+
 /* ---------------- small variant ---------------- */
 async function lookupSmallVariant(t, progress, geneOverride) {
   const gene = geneOverride || t.gene || t.genes[0];
   const out = { kind: 'small', query: `${(!geneOverride && t.nm) || gene}:${t.hgvsC}` };
   progress('Ensembl VEP');
-  const vepUrl = `${ENS38}/vep/human/hgvs/${encodeURIComponent(out.query)}?content-type=application/json&vcf_string=1&af_gnomade=1&af_gnomadg=1&mane=1&hgvs=1&pick=1`;
+  const vepUrl = `${ENS38}/vep/human/hgvs/${encodeURIComponent(out.query)}?content-type=application/json&vcf_string=1&af_gnomade=1&af_gnomadg=1&mane=1&hgvs=1&pick=1&AlphaMissense=1&REVEL=1&CADD=1&SpliceAI=1`;
   let vep;
   try {
     vep = await getJson(vepUrl, {}, 20000);
@@ -257,7 +304,8 @@ async function lookupSmallVariant(t, progress, geneOverride) {
       rsid: rs?.id || '',
       vcvs,
       gene: tc.gene_symbol || '',
-      freqVep: withFreq ? { exome: withFreq.frequencies[allele].gnomade, genome: withFreq.frequencies[allele].gnomadg } : null
+      freqVep: withFreq ? { exome: withFreq.frequencies[allele].gnomade, genome: withFreq.frequencies[allele].gnomadg } : null,
+      predictors: shapePredictors(tc)
     };
   } else if (vep && vep.error) {
     out.vepError = vep.error;
@@ -537,6 +585,19 @@ export function applyLiveData(c, live) {
         `${v.consequence} (impact: ${v.impact || '—'}) — Ensembl VEP, ${v.transcript || ''}`
       );
       sources.push({ db: 'Ensembl VEP', version: v.assembly, id: v.vcf, status: `Sprawdzono ${when}` });
+      if (v.predictors) {
+        const rows = predictorEvidence(v.predictors);
+        const lof = /frameshift|stop_gained|splice_acceptor|splice_donor|start_lost/.test(v.consequence || '');
+        c.scienceAnalysis.predictors = {
+          consequence: v.consequence,
+          lof,
+          rows: rows.map((r) => ({ name: r.name, value: r.value, code: r.evidence?.code || '', strength: r.evidence?.strength || '' })),
+          note: lof
+            ? 'Wariant typu utraty funkcji (LoF) — predyktory missense (REVEL, AlphaMissense, SIFT, PolyPhen) go nie dotyczą; istotna jest ocena mechanizmu LoF w genie.'
+            : 'Predyktory in silico są dowodem pomocniczym (PP3/BP4) — nie stanowią klasyfikacji wariantu. Progi: REVEL/CADD — ClinGen (Pejaver 2022), SpliceAI — ClinGen (Walker 2023).'
+        };
+        sources.push({ db: 'Predyktory in silico', version: 'VEP: AlphaMissense, REVEL, CADD, SpliceAI', id: v.vcf, status: `${rows.length} wyników • sprawdzono ${when}` });
+      }
     } else {
       sources.push({ db: 'Ensembl VEP', version: 'GRCh38', id: live.query, status: `Nie rozpoznano wariantu (${live.vepError || 'brak wyniku'})` });
       notes.push(`Ensembl VEP nie rozpoznał zapisu „${live.query}” — sprawdź transkrypt i notację HGVS.`);

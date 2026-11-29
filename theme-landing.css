@@ -697,3 +697,20 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 .gc-omim-synopsis summary { cursor: pointer; font-weight: 700; color: var(--brand-primary, #5B4BF0); }
 .gc-omim-synopsis ul { margin: 6px 0; padding-left: 18px; line-height: 1.5; }
 .gc-omim-synopsis small { color: var(--text-muted); }
+
+/* In-silico predictors */
+.gc-predictors { margin-top: 10px; font-size: 0.8rem; }
+.gc-pred-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+.gc-pred-table th, .gc-pred-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border-hairline, #ECEAF5); }
+.gc-pred-table th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.gc-pred-pp3 { font-weight: 800; color: #b91c1c; }
+.gc-pred-bp4 { font-weight: 800; color: #15803d; }
+.gc-predictors small { color: var(--text-muted); line-height: 1.45; display: block; }
+
+/* Transcribe → check → analyse */
+.gc-case-review { margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; background: #f5f3ff; border: 1px solid #ddd6fe; font-size: 0.8rem; display: flex; flex-wrap: wrap; gap: 6px; }
+.gc-case-review[hidden] { display: none; }
+.gc-rev-title { width: 100%; font-weight: 800; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--brand-primary, #5B4BF0); }
+.gc-rev-chip { background: #fff; border: 1px solid #e5e7eb; border-radius: 999px; padding: 3px 10px; }
+.gc-rev-chip.is-missing { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.gc-rev-warn { width: 100%; color: #991b1b; font-weight: 600; }
