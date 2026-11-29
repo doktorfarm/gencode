@@ -68,13 +68,55 @@ const STARS = (status = '') => {
 };
 
 /* ---------------- parsing what the case gives us ---------------- */
+/**
+ * Genomic interval of a CNV in the formats labs (and the AI) use:
+ *   arr[GRCh37] 12p12.2p12.1(21007962_21392730)x0      (ISCN microarray, copy number → del/dup)
+ *   seq[GRCh37] del(12)(p12.2p12.1) chr12:g.21007962_21392730del
+ *   chr12:g.21007962_21392730del / NC_000012.11:g.21007962_21392730del
+ *   chr. 12: 21007962–21392730 / chr12:21,007,962-21,392,730 / 12:21007962-21392730
+ * Positions must be ≥ 1000 bp apart (so c./p. ranges are never taken for a CNV).
+ */
+const NC_CHR = { '000023': 'X', '000024': 'Y' };
+function parseCoords(text) {
+  const num = (x) => +String(x).replace(/[^\d]/g, '');
+  const ok = (r) => r && r.end - r.start >= 1000 && r.end - r.start < 3e8 ? r : null;
+  let m = text.match(/arr\s*\[\s*(GRCh3[78]|hg1[89])\s*\]\s*(\d{1,2}|X|Y)[pq][\d.]*(?:[pq][\d.]*)?\s*\(\s*([\d,]+)\s*[_\-–]\s*([\d,]+)\s*\)\s*x\s*(\d)/i);
+  if (m) {
+    const asm = /37|19/.test(m[1]) ? 'GRCh37' : 'GRCh38';
+    const r = ok({ chr: m[2].toUpperCase(), start: num(m[3]), end: num(m[4]), copies: +m[5], asm });
+    if (r) return r;
+  }
+  m = text.match(/NC_0+(\d{1,2}|00002[34])\.(\d+)\s*:\s*g\.\s*([\d,]+)_([\d,]+)/i);
+  if (m) {
+    const chr = NC_CHR[m[1].padStart(6, '0')] || String(+m[1]);
+    const r = ok({ chr, start: num(m[3]), end: num(m[4]) });
+    if (r) return r;
+  }
+  m = text.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:?\s*g\.\s*([\d,]+)_([\d,]+)/i);
+  if (m) {
+    const r = ok({ chr: m[1].toUpperCase(), start: num(m[2]), end: num(m[3]) });
+    if (r) return r;
+  }
+  m = text.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–\-_]\s*([\d\s.,]*\d)/i);
+  if (m) {
+    const r = ok({ chr: m[1].toUpperCase(), start: num(m[2]), end: num(m[3]) });
+    if (r) return r;
+  }
+  m = text.match(/(?<![\w.])(\d{1,2}|X|Y)\s*:\s*(\d[\d,]{5,})\s*[–\-_]\s*(\d[\d,]{5,})/);
+  if (m) return ok({ chr: m[1].toUpperCase(), start: num(m[2]), end: num(m[3]) });
+  return null;
+}
+
 function parseTarget(c) {
   const v = c.variant || {};
   const genes = String(v.gene || '')
     .split(/\s*\/\s*|\s*,\s*/)
     .map((g) => g.trim().toUpperCase())
     .filter((g) => /^[A-Z][A-Z0-9-]{1,14}$/.test(g));
-  const blob = [v.hgvs_c, v.genomic_grch38, v.transcript, c.rawText?.pl, c.rawText?.en].filter(Boolean).join(' \n ');
+  const pick = (x) => (x && typeof x === 'object' ? x.pl || x.en : x);
+  const blob = [v.hgvs_c, v.hgvs_p, v.genomic_grch38, v.transcript, v.rsid, pick(v.consequence), c.rawText?.pl, c.rawText?.en]
+    .filter(Boolean)
+    .join(' \n ');
   const hgvsC = (String(v.hgvs_c || '').match(/c\.[0-9_+*\-]+[A-Za-z0-9>_]*/) || blob.match(/c\.[0-9_+*\-]+(?:del|dup|ins|[ACGT]>[ACGT])[A-Za-z0-9]*/) || [])[0];
   const hgvsNorm = hgvsC ? hgvsC.replace(/(del|dup)[ACGT]+$/i, '$1') : hgvsC;
   const raw = [c.rawText?.pl, c.rawText?.en].filter(Boolean).join(' \n ');
@@ -102,17 +144,18 @@ function parseTarget(c) {
     nm = (String(v.transcript || '').match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '';
   }
   if (!nm && genes.length <= 1) nm = (blob.match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '';
-  const coord = blob.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–-]\s*([\d\s.,]+\d)/i);
+  const coord = parseCoords(blob);
   const isDup = /duplikacj|duplication|copy number gain|\bdup\b/i.test(blob) && !/delecj|deletion/i.test(blob);
   // only the laboratory's own text may state the assembly (fields written by an earlier live check must not)
-  const asmHint = /GRCh37|hg19/i.test(raw) ? 'GRCh37' : /GRCh38|hg38/i.test(raw) ? 'GRCh38' : null;
+  const asmHint = /GRCh37|hg19/i.test(raw) ? 'GRCh37' : /GRCh38|hg38/i.test(raw) ? 'GRCh38' : coord?.asm || null;
   return {
     genes,
     gene,
     hgvsC: hgvsNorm,
     nm,
-    cnv: coord ? { chr: coord[1].toUpperCase(), start: +coord[2].replace(/\D/g, ''), end: +coord[3].replace(/\D/g, ''), isDup } : null,
-    asmHint
+    cnv: coord ? { chr: coord.chr, start: coord.start, end: coord.end, isDup: coord.copies !== undefined ? coord.copies > 2 : isDup } : null,
+    asmHint,
+    cnvWords: !coord && /delecj|duplikacj|deletion|duplication|CNV|copy number|\bdel\(|\bdup\(/i.test(blob)
   };
 }
 
@@ -440,7 +483,7 @@ export async function liveLookup(c, onProgress = () => {}) {
       }
     }
     else if (t.cnv && t.cnv.end > t.cnv.start) res = await lookupCnv(t, onProgress);
-    else res = { kind: 'none', note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
+    else res = { kind: 'none', cnvWithoutCoords: t.cnvWords, note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
     // OMIM for the genes involved: VEP gene (small), report genes in the region (CNV), else genes named in the text
     let omimGenes = [];
     if (res.kind === 'small') omimGenes = [res.vep?.gene || t.genes[0]].filter(Boolean);
@@ -601,7 +644,17 @@ export function applyLiveData(c, live) {
     c.scienceAnalysis.gnomad = { variantId: '—', globalAF: 'nie sprawdzono', summaryPl: '', summaryEn: '' };
   }
   if (live.kind === 'none') {
-    sources.push({ db: 'ClinVar / gnomAD', version: '—', id: '—', status: 'Nie sprawdzono — w opisie brak notacji c. lub koordynat' });
+    sources.push({
+      db: 'ClinVar / gnomAD',
+      version: '—',
+      id: '—',
+      status: live.cnvWithoutCoords
+        ? 'Nie sprawdzono — delecja/duplikacja opisana bez pozycji genomowych. Wgraj PDF z wynikiem lub dopisz koordynaty (np. chr12:21007962-21392730), potem „Sprawdź w bazach”'
+        : 'Nie sprawdzono — w opisie brak notacji c. lub koordynat'
+    });
+    if (live.cnvWithoutCoords) {
+      notes.push('Zmiana liczby kopii (CNV) jest opisana bez pozycji genomowych, więc nie można jej porównać z ClinVar. Dodaj koordynaty z wyniku laboratorium.');
+    }
   }
   if (live.kind === 'error') {
     sources.push({ db: 'Bazy danych', version: '—', id: '—', status: `Błąd połączenia (${live.error}) — do weryfikacji` });

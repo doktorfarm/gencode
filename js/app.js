@@ -15,7 +15,7 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=4';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=5';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
 import { redactImage } from './image-redact.js?v=3';
 
@@ -706,6 +706,7 @@ class ClinicalGeneticsWorkspace {
 
   /** Forget any staged file/photo so it can never travel with another patient's case. */
   resetCaseFileState() {
+    this.pendingOcrText = '';
     this.uploadedImageBase64 = null;
     this.uploadedImageMimeType = null;
     const preview = document.getElementById('case-image-preview');
@@ -808,7 +809,10 @@ class ClinicalGeneticsWorkspace {
         lang: this.lang
       });
       if (accessCode) { try { localStorage.setItem(AI_CODE_KEY, accessCode); } catch (e) { /* storage blocked */ } }
-      if (!analyzedCase.rawText && rawText) analyzedCase.rawText = { pl: rawText, en: rawText };
+      // keep the result text with the case (the live database check reads coordinates / c. notation from it);
+      // for a photo sent to the AI this is the locally OCR-ed, already redacted text
+      const sourceText = rawText || this.pendingOcrText || '';
+      if (sourceText && !analyzedCase.rawText?.pl) analyzedCase.rawText = { pl: sourceText, en: sourceText };
       await this.runLiveLookup(analyzedCase, runBtnLabel);
       this.closeCaseModal();
       this.uploadedImageBase64 = null;
@@ -904,6 +908,7 @@ class ClinicalGeneticsWorkspace {
       if (code) {
         // keep only the redacted image; wait for an explicit click before it goes to the AI
         this.uploadedImageBase64 = red.base64;
+        this.pendingOcrText = red.text || ''; // redacted text of the photo, kept for the database lookup
         this.uploadedImageMimeType = red.mime;
         if (info) {
           info.textContent = L
