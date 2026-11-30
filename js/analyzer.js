@@ -382,7 +382,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
           pl: isSomaticMentioned ? "Guz FFPE vs. Krew EDTA" : "Krew obwodowa (EDTA)",
           en: isSomaticMentioned ? "FFPE Tumor vs. EDTA Blood" : "Peripheral Blood (EDTA)"
         },
-        badgeVal: zygosity ? zygosity.slice(0, 12) : "—",
+        badgeVal: zygosity ? (/homo/i.test(zygosity) ? "homozygota" : /hetero|złożon|compound/i.test(zygosity) ? "heterozygota" : /hemi/i.test(zygosity) ? "hemizygota" : zygosity.slice(0, 14)) : "—",
         badgeUnit: zygosity ? "z opisu" : "nieustalone"
       },
       condHeading: { pl: "Parametry Molekularne i Rodowodowe", en: "Molecular & Pedigree Parameters" },

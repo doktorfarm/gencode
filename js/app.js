@@ -11,11 +11,11 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode14';
+import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode15';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=6';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=11';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
 import { redactImage } from './image-redact.js?v=3';
 
@@ -815,6 +815,7 @@ class ClinicalGeneticsWorkspace {
       if (accessCode) { try { localStorage.setItem(AI_CODE_KEY, accessCode); } catch (e) { /* storage blocked */ } }
       // keep the result text with the case (the live database check reads coordinates / c. notation from it);
       // for a photo sent to the AI this is the locally OCR-ed, already redacted text
+      analyzedCase.analysisSource = accessCode ? 'ai' : 'offline';
       const sourceText = rawText || this.pendingOcrText || '';
       if (sourceText && !analyzedCase.rawText?.pl) analyzedCase.rawText = { pl: sourceText, en: sourceText };
       await this.runLiveLookup(analyzedCase, runBtnLabel);
@@ -1182,6 +1183,7 @@ class ClinicalGeneticsWorkspace {
     const c = this.activeCase;
 
     this.renderDashboardTelemetry();
+    this.renderEvidenceSummary();
 
     const badgeEl = document.getElementById('active-case-badge');
     const domainEl = document.getElementById('active-domain-badge');
@@ -1314,6 +1316,97 @@ class ClinicalGeneticsWorkspace {
         member.testMethod?.[this.lang] ||
         '';
     }
+  }
+
+  /** One card at the top: variant, ClinVar, gnomAD, predictors, OMIM, inheritance, ACMG — each with where it came from. */
+  renderEvidenceSummary() {
+    const box = document.getElementById('gc-evidence');
+    const c = this.activeCase;
+    if (!box) return;
+    if (!c || CASES_DATA[c.id]) { box.hidden = true; box.innerHTML = ''; return; } // demo cases keep their own layout
+    const pl = this.lang === 'pl';
+    const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const TAGS = {
+      db: [pl ? 'z bazy' : 'database', 'db'],
+      lab: [pl ? 'z wyniku' : 'from report', 'lab'],
+      ai: ['AI', 'ai'],
+      inferred: [pl ? 'wywnioskowane' : 'inferred', 'inf'],
+      none: [pl ? 'brak danych' : 'no data', 'none']
+    };
+    const tag = (k) => `<span class="gc-src gc-src-${TAGS[k][1]}">${TAGS[k][0]}</span>`;
+    const v = c.variant || {};
+    const sci = c.scienceAnalysis || {};
+    const live = c.live || {};
+    const checked = live.kind === 'small' || live.kind === 'cnv';
+    const fromText = c.analysisSource === 'ai' ? 'ai' : 'lab';
+    const rows = [];
+    const row = (label, html, k) => rows.push(`<div class="gc-ev-row"><div class="gc-ev-k">${label}</div><div class="gc-ev-v">${html}</div><div class="gc-ev-s">${tag(k)}</div></div>`);
+
+    // Variant
+    const placeholder = (x) => !x || x === '—' || /^Gen \/ Locus$|nieodczytany|Wariant z opisu/i.test(x);
+    const varTxt = [v.gene, v.hgvs_c, v.hgvs_p].filter((x) => !placeholder(x)).join(' ') || (pl ? 'nie znaleziono wariantu w opisie' : 'no variant found in the text');
+    const where = [v.transcript && v.transcript !== '—' ? v.transcript : '', v.genomic_grch38 && v.genomic_grch38 !== '—' ? v.genomic_grch38 : ''].filter(Boolean).join(' • ');
+    row(pl ? 'Wariant' : 'Variant', `<b>${esc(varTxt || '—')}</b>${v.germlineLikelihood ? ` <span class="gc-ev-muted">• ${esc(v.germlineLikelihood)}</span>` : ''}${where ? `<div class="gc-ev-muted">${esc(where)}${checked && live.vep ? ` ${tag('db')}` : ''}</div>` : ''}`, fromText);
+
+    // ClinVar
+    const cv = sci.clinvar || {};
+    const cvUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(cv.url || '') ? cv.url : '';
+    const cvId = cv.variationId && cv.variationId !== '—' ? (cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${esc(cv.variationId)}</a>` : esc(cv.variationId)) : '';
+    const stars = (String(cv.stars || '').match(/★+/) || [''])[0];
+    row('ClinVar', checked ? `<b>${esc(String(cv.significance || '—').split(' — ')[0])}</b> ${stars ? `<span class="gc-ev-stars">${stars}</span>` : ''} ${cvId}` : `<span class="gc-ev-muted">${esc(cv.significance || (pl ? 'nie sprawdzono' : 'not checked'))}</span>`, checked && cvId ? 'db' : checked ? 'db' : 'none');
+
+    // gnomAD
+    const gn = sci.gnomad || {};
+    if (live.kind !== 'cnv') row('gnomAD v4', checked && gn.globalAF ? `<b>${esc(gn.globalAF)}</b>` : `<span class="gc-ev-muted">${pl ? 'nie sprawdzono' : 'not checked'}</span>`, checked && live.gnomad ? 'db' : 'none');
+
+    // Predictors
+    const pr = sci.predictors;
+    if (pr && Array.isArray(pr.rows) && pr.rows.length) {
+      const pick = pr.rows.filter((r) => /REVEL|AlphaMissense|SpliceAI|CADD/.test(r.name)).slice(0, 4);
+      row(pl ? 'Predyktory' : 'Predictors', pick.map((r) => `${esc(r.name.replace(' (phred)', '').replace(' (maks. Δ)', ''))} <b>${esc(r.value)}</b>${r.code ? ` <span class="gc-pred-${r.code === 'PP3' ? 'pp3' : 'bp4'}">${esc(r.code)}</span>` : ''}`).join(' · ') + (pr.lof ? `<div class="gc-ev-muted">${pl ? 'wariant LoF — predyktory missense nie dotyczą' : 'LoF variant — missense predictors do not apply'}</div>` : ''), 'db');
+    }
+
+    // OMIM
+    if (Array.isArray(sci.omim) && sci.omim.length) {
+      const seen = new Set();
+      const items = [];
+      for (const r of sci.omim) for (const ph of r.phenotypes || []) {
+        if (seen.has(ph.mim)) continue;
+        seen.add(ph.mim);
+        items.push(`${/^\d{6}$/.test(ph.mim) ? `<a href="https://omim.org/entry/${ph.mim}" target="_blank" rel="noopener">#${ph.mim}</a>` : ''} ${esc(ph.name)}${ph.inheritancePl ? ` <span class="gc-ev-muted">(${esc(pl ? ph.inheritancePl : ph.inheritanceEn)})</span>` : ''}`);
+      }
+      if (items.length || checked) row('OMIM', items.length ? items.slice(0, 4).join('<br>') + (items.length > 4 ? `<div class="gc-ev-muted">+${items.length - 4} ${pl ? 'więcej w Poziomie 3' : 'more in Level 3'}</div>` : '') : `<span class="gc-ev-muted">${pl ? 'brak chorób przypisanych do genu' : 'no linked diseases'}</span>`, 'db');
+    }
+
+    // Inheritance
+    const src = c.inheritanceSource;
+    const inhKind = src === 'omim' || src === 'omim-mixed' || src === 'ai+omim' ? 'db' : src === 'ai' || (!src && c.analysisSource === 'ai') ? 'ai' : 'inferred';
+    const conflict = c.inheritanceConflict ? `<div class="gc-ev-warn">${pl ? `Uwaga: AI podała ${esc(c.inheritanceConflict.ai)}, a OMIM ${esc(c.inheritanceConflict.omim)} — przyjęto OMIM, sprawdź opis AI.` : `AI said ${esc(c.inheritanceConflict.ai)}, OMIM says ${esc(c.inheritanceConflict.omim)} — OMIM used.`}</div>` : '';
+    row(pl ? 'Dziedziczenie' : 'Inheritance', `<b>${esc(c.inheritanceMode?.[this.lang] || c.inheritanceMode?.pl || '—')}</b>${inhKind === 'inferred' ? `<div class="gc-ev-muted">${pl ? 'zgadnięte ze słów w opisie — sprawdź w wyniku lub OMIM' : 'guessed from words in the text — verify'}</div>` : ''}${conflict}`, src === 'ai+omim' ? 'ai' : inhKind);
+
+    // ACMG
+    const cls = v.classification?.[this.lang] || v.classification?.pl || '';
+    const unclassified = !cls || /niesklasyfik|not classified/i.test(cls);
+    row('ACMG', unclassified ? `<span class="gc-ev-muted">${pl ? 'przyjmij klasyfikację z wyniku laboratorium (GenCode jej nie liczy)' : 'take the classification from the lab report'}</span>` : esc(cls), unclassified ? 'none' : fromText);
+
+    const when = live.checkedAt ? `${pl ? 'Bazy sprawdzone na żywo' : 'Databases checked live'}: ${esc(live.checkedAt)}` : (pl ? 'Nie sprawdzono w bazach' : 'Not checked in databases');
+    box.innerHTML = `
+      <div class="gc-ev-head">
+        <h2 id="gc-evidence-title">${pl ? 'Podsumowanie dowodów' : 'Evidence summary'}</h2>
+        <span class="gc-ev-when">${when}</span>
+      </div>
+      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'zgadnięte z opisu' : 'guessed'}</div>
+      <div class="gc-ev-rows">${rows.join('')}</div>
+      <div class="gc-ev-actions">
+        <button type="button" class="btn-outline-pill" data-ev="details">${pl ? 'Szczegóły dowodów (Poziom 3) ↓' : 'Evidence details (Level 3) ↓'}</button>
+        ${CASES_DATA[c.id] ? '' : `<button type="button" class="btn-outline-pill" data-ev="recheck">🔄 ${pl ? 'Sprawdź w bazach' : 'Check databases'}</button>`}
+      </div>`;
+    box.hidden = false;
+    box.querySelector('[data-ev="details"]')?.addEventListener('click', () => {
+      this.setLevel3Expanded(true);
+      document.getElementById('level3-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    box.querySelector('[data-ev="recheck"]')?.addEventListener('click', () => document.getElementById('btn-live-check')?.click());
   }
 
   renderProfessionalView() {

@@ -112,7 +112,7 @@ function parseTarget(c) {
   const genes = String(v.gene || '')
     .split(/\s*\/\s*|\s*,\s*/)
     .map((g) => g.trim().toUpperCase())
-    .filter((g) => /^[A-Z][A-Z0-9-]{1,14}$/.test(g));
+    .filter((g) => /^[A-Z][A-Z0-9-]{1,14}$/.test(g) && !['GEN', 'LOCUS', 'GENE', 'BRAK', 'KARIOTYP'].includes(g));
   const pick = (x) => (x && typeof x === 'object' ? x.pl || x.en : x);
   const blob = [v.hgvs_c, v.hgvs_p, v.genomic_grch38, v.transcript, v.rsid, pick(v.consequence), c.rawText?.pl, c.rawText?.en]
     .filter(Boolean)
@@ -434,7 +434,7 @@ const INHERITANCE_PL = {
   'Isolated cases': 'przypadki sporadyczne',
   'Somatic mosaicism': 'mozaikowatość somatyczna'
 };
-async function omimInheritance(mim) {
+async function omimInheritance(mim, retry = 1) {
   try {
     const s = await getJson(`${MONARCH}/search?q=OMIM:${mim}&limit=1`);
     const mondo = s.items?.[0]?.id;
@@ -443,6 +443,10 @@ async function omimInheritance(mim) {
     const name = e.inheritance?.name;
     return name ? { en: name, pl: INHERITANCE_PL[name] || name, mondo } : { en: '', pl: '', mondo };
   } catch (err) {
+    if (retry > 0) {
+      await new Promise((res) => setTimeout(res, 800));
+      return omimInheritance(mim, retry - 1);
+    }
     return null;
   }
 }
@@ -473,8 +477,9 @@ async function lookupOmim(genes, progress) {
     out.push(row);
   }
   // inheritance, at most 8 diseases in total
-  const all = out.flatMap((r) => r.phenotypes).slice(0, 8);
-  await Promise.all(all.map(async (p) => { p.inheritance = await omimInheritance(p.mim); }));
+  const mims = [...new Set(out.flatMap((r) => r.phenotypes.map((p) => p.mim)))].slice(0, 8);
+  const inh = Object.fromEntries(await Promise.all(mims.map(async (m) => [m, await omimInheritance(m)])));
+  for (const r of out) for (const p of r.phenotypes) p.inheritance = inh[p.mim] || null;
   return out;
 }
 /** Clinical synopsis + OMIM's own inheritance through the GenCode worker (OMIM API key stays on the server). */
@@ -556,6 +561,127 @@ export async function liveLookup(c, onProgress = () => {}) {
 
 const fmtAf = (af) => (af === 0 ? '0' : af < 0.0001 ? af.toExponential(2) : af.toPrecision(3));
 const both = (pl, en = pl) => ({ pl, en });
+
+/* ---------------- mode of inheritance: OMIM first, then what the analysis inferred ---------------- */
+const INH = {
+  AR: { pl: 'Autosomalne recesywne (AR)', en: 'Autosomal recessive (AR)', risk: '25', unit: '% ryzyka', sub: 'kolejne dziecko pary nosicieli', gauge: '25%', dash: '95 302' },
+  DIGENIC: { pl: 'Digeniczne recesywne', en: 'Digenic recessive', risk: '25', unit: '% ryzyka', sub: 'kolejne dziecko pary nosicieli (oba geny)', gauge: '25%', dash: '95 302' },
+  AD: { pl: 'Autosomalne dominujące (AD)', en: 'Autosomal dominant (AD)', risk: '50', unit: '% ryzyka', sub: 'każde dziecko nosiciela', gauge: '50%', dash: '145 302' },
+  XLR: { pl: 'Sprzężone z X recesywne (XLR)', en: 'X-linked recessive (XLR)', risk: '50', unit: '% synów', sub: 'synowie nosicielki', gauge: '50%', dash: '145 302' },
+  XLD: { pl: 'Sprzężone z X dominujące (XLD)', en: 'X-linked dominant (XLD)', risk: '50', unit: '% ryzyka', sub: 'dzieci chorej matki', gauge: '50%', dash: '145 302' },
+  MITO: { pl: 'Mitochondrialne (matczyne)', en: 'Mitochondrial (maternal)', risk: '—', unit: '', sub: 'zależne od heteroplazmii', gauge: '—', dash: '0 302' }
+};
+function inhClass(text) {
+  const t = String(text || '').toLowerCase();
+  if (!t) return null;
+  if (t.includes('digenic')) return 'DIGENIC';
+  if (t.includes('x-linked recessive')) return 'XLR';
+  if (t.includes('x-linked dominant')) return 'XLD';
+  if (t.includes('x-linked')) return 'XLR';
+  if (t.includes('autosomal recessive')) return 'AR';
+  if (t.includes('autosomal dominant') || t.includes('semidominant')) return 'AD';
+  if (t.includes('mitochondrial')) return 'MITO';
+  return null;
+}
+function applyInheritance(c, live) {
+  const phen = new Map();
+  for (const r of live.omim || []) for (const p of r.phenotypes || []) if (!phen.get(p.mim)?.inheritance) phen.set(p.mim, p);
+  const classes = [...phen.values()].map((p) => ({ mim: p.mim, name: p.name, cls: inhClass(p.inheritance?.en) })).filter((x) => x.cls);
+  const distinct = [...new Set(classes.map((x) => x.cls))];
+  const before = c.inheritanceSource;
+  // what the analysis itself said (AI or text rules), as a class
+  const priorText = `${c.inheritanceMode?.en || ''} ${c.inheritanceMode?.pl || ''}`.toLowerCase();
+  const prior = /digen/.test(priorText) ? 'DIGENIC'
+    : /x-linked recessive|sprzężone z x recesyw|xlr/.test(priorText) ? 'XLR'
+    : /x-linked|sprzężone z x/.test(priorText) ? 'XLR'
+    : /recessive|recesyw|\(ar\b/.test(priorText) ? 'AR'
+    : /dominant|dominuj|\(ad\b/.test(priorText) ? 'AD' : null;
+  if (distinct.length > 1 && prior && distinct.includes(prior) && c.analysisSource === 'ai') {
+    // several modes in OMIM, the AI picked one of them for this patient → keep it, say it agrees with OMIM
+    const d0 = INH[prior];
+    const mims = [...new Set(classes.filter((x) => x.cls === prior).map((x) => `#${x.mim}`))].join(', ');
+    c.inheritanceMode = { pl: `${d0.pl} — wskazane przez AI, zgodne z OMIM ${mims} (gen ma też choroby o innym dziedziczeniu)`, en: `${d0.en} — chosen by AI, consistent with OMIM ${mims}` };
+    c.inheritanceClass = prior;
+    c.inheritanceSource = 'ai+omim';
+    distinct.splice(0, distinct.length, prior);
+  } else if (distinct.length === 1) {
+    const k = distinct[0];
+    const d = INH[k];
+    const mims = [...new Set(classes.map((x) => `#${x.mim}`))].join(', ');
+    c.inheritanceMode = { pl: `${d.pl} — wg OMIM ${mims}`, en: `${d.en} — per OMIM ${mims}` };
+    c.inheritanceClass = k;
+    c.inheritanceSource = 'omim';
+    if (prior && prior !== k && c.analysisSource === 'ai') c.inheritanceConflict = { ai: prior, omim: k };
+  } else if (distinct.length > 1) {
+    const list = distinct.join(' / ');
+    const zyg = String(c.variant?.germlineLikelihood || '').toLowerCase();
+    const hint = /hetero/.test(zyg) && !/złożon|compound/.test(zyg)
+      ? ' Heterozygota: dla chorób AR — nosicielstwo, dla chorób AD — możliwa choroba.'
+      : /homo/.test(zyg) ? ' Homozygota: istotne zwłaszcza choroby AR.' : '';
+    c.inheritanceMode = {
+      pl: `Nieustalone — gen związany z chorobami o różnym dziedziczeniu (${list}) wg OMIM; zależy od rozpoznania.${hint}`,
+      en: `Undetermined — gene linked to diseases with different inheritance (${list}) per OMIM; depends on the diagnosis.`
+    };
+    c.inheritanceClass = null;
+    c.inheritanceSource = 'omim-mixed';
+  } else {
+    // no OMIM inheritance: keep what the analysis said, but say where it came from
+    if (!before) c.inheritanceSource = c.analysisSource === 'ai' ? 'ai' : 'inferred';
+    if (c.inheritanceSource === 'inferred') {
+      const mark = ' — zgadnięte z opisu, niepotwierdzone';
+      if (c.inheritanceMode?.pl && !c.inheritanceMode.pl.includes('niepotwierdzone')) {
+        const short = c.inheritanceMode.pl.split(' (')[0];
+        c.inheritanceMode = { pl: `${short}${mark}`, en: `${String(c.inheritanceMode.en || '').split(' (')[0]} — guessed from text, unconfirmed` };
+        c.badge = { pl: 'Dziedziczenie niepotwierdzone', en: 'Inheritance unconfirmed' };
+        c.category = { pl: 'Genetyka kliniczna', en: 'Clinical genetics' };
+        const fix = (txt) => (typeof txt === 'string' ? txt.replace(/(Model dziedziczenia[^:]*:|model dziedziczenia:|Sposób dziedziczenia w tym przypadku to:)\s*[^.]*\./gi, (m, lead) => `${lead} ${short}${mark}.`) : txt);
+        if (c.q2Analysis?.verdictBanner) c.q2Analysis.verdictBanner.pl = fix(c.q2Analysis.verdictBanner.pl);
+        if (c.integrityAndProvenance?.inferredInterpretation) c.integrityAndProvenance.inferredInterpretation.pl = fix(c.integrityAndProvenance.inferredInterpretation.pl);
+      }
+      // a guessed model must not produce risk numbers
+      const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
+      t.cond2 = { title: { pl: 'Ryzyko powtórzenia', en: 'Recurrence risk' }, sub: { pl: 'dziedziczenie niepotwierdzone', en: 'inheritance not confirmed' }, val: '—', unit: '', activeTick: 1 };
+      t.gauge = { ...(t.gauge || {}), val: '—', unit: { pl: 'do ustalenia', en: 'to be determined' }, dashArray: '0 302' };
+    }
+    return;
+  }
+  const d = c.inheritanceClass ? INH[c.inheritanceClass] : null;
+  const pl = c.inheritanceMode.pl;
+  c.badge = { pl: d ? d.pl : 'Dziedziczenie nieustalone', en: d ? d.en : 'Inheritance undetermined' };
+  // the header shows "category • inheritance": keep the category neutral so the inheritance is not repeated or contradicted
+  c.category = { pl: 'Genetyka kliniczna', en: 'Clinical genetics' };
+  const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
+  t.cond2 = { title: { pl: 'Ryzyko powtórzenia', en: 'Recurrence risk' }, sub: { pl: d ? d.sub : 'wymaga ustalenia rozpoznania', en: d ? d.sub : 'needs a diagnosis' }, val: d ? d.risk : '—', unit: d ? d.unit : '', activeTick: d && d.risk === '25' ? 4 : d && d.risk === '50' ? 6 : 1 };
+  t.gauge = { ...(t.gauge || {}), val: d ? d.gauge : '—', unit: { pl: d ? `Ryzyko ${c.inheritanceClass}` : 'nieustalone', en: d ? `${c.inheritanceClass} risk` : 'undetermined' }, dashArray: d ? d.dash : '0 302' };
+  t.widePill = { ...(t.widePill || {}), sub: { pl, en: c.inheritanceMode.en } };
+  t.condSubcount = { pl: `Dziedziczenie: ${d ? d.pl : 'nieustalone'} (OMIM)`, en: `Inheritance: ${d ? d.en : 'undetermined'} (OMIM)` };
+  // texts generated earlier from the guessed model
+  const swap = (txt) => (typeof txt === 'string' ? txt.replace(/(Model dziedziczenia[^:]*:|model dziedziczenia:|Sposób dziedziczenia w tym przypadku to:)\s*[^.]*\./gi, (m, lead) => `${lead} ${d ? d.pl : 'nieustalone (OMIM: różne)'}.`) : txt);
+  if (c.q2Analysis?.verdictBanner) c.q2Analysis.verdictBanner.pl = swap(c.q2Analysis.verdictBanner.pl);
+  if (c.integrityAndProvenance?.inferredInterpretation) c.integrityAndProvenance.inferredInterpretation.pl = swap(c.integrityAndProvenance.inferredInterpretation.pl);
+  if (c.patientReport?.hereditaryExplanation) c.patientReport.hereditaryExplanation.pl = swap(c.patientReport.hereditaryExplanation.pl);
+  const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
+  if (riskCard) {
+    const txt = !d
+      ? 'Gen wiąże się z chorobami o różnym sposobie dziedziczenia (OMIM) — ryzyko dla krewnych zależy od rozpoznania klinicznego; ustal je przed poradą rodzinną.'
+      : c.inheritanceClass === 'AR' || c.inheritanceClass === 'DIGENIC'
+        ? `${d.pl}: rodzice osoby chorej są zwykle obligatoryjnymi nosicielami; ryzyko dla kolejnego dziecka pary nosicieli wynosi 25%, a zdrowe rodzeństwo ma 2/3 szans na bycie nosicielem.`
+        : c.inheritanceClass === 'AD'
+          ? `${d.pl}: każde dziecko nosiciela ma 50% ryzyka; brak objawów u rodziców może wynikać z niepełnej penetracji, zmiennej ekspresji lub mutacji de novo.`
+          : c.inheritanceClass === 'XLR'
+            ? `${d.pl}: synowie nosicielki mają 50% ryzyka choroby, córki 50% ryzyka nosicielstwa; synowie chorego mężczyzny nie dziedziczą wariantu.`
+            : `${d.pl}: ryzyko dla krewnych wymaga indywidualnej oceny.`;
+    riskCard.points = { pl: [txt], en: [txt] };
+  }
+  // parents in the generated pedigree
+  for (const m of c.pedigreeMembers || []) {
+    const pend = m.riskByScenario?.pending;
+    if (!pend || !/^II-[12]$/.test(m.id || '')) continue;
+    if (c.inheritanceClass === 'AR' || c.inheritanceClass === 'DIGENIC') pend.risk = 'Nosiciel obligatoryjny (AR)';
+    else if (c.inheritanceClass === 'AD') pend.risk = '50% / Etap 2';
+    else if (!d) pend.risk = 'Do ustalenia';
+  }
+}
 
 /** Writes the live results into the case (only fields backed by a database response). */
 export function applyLiveData(c, live) {
@@ -760,5 +886,6 @@ export function applyLiveData(c, live) {
     );
   }
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
+  applyInheritance(c, live);
   return c;
 }
