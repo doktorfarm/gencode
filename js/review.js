@@ -77,23 +77,38 @@ export async function reviewAvailable() {
   return Boolean(h && h.review && h.allowed !== false);
 }
 
+const ROLES = ['kliniczny', 'laboratoryjny', 'pacjent'];
+const SEV = { istotne_bledy: 2, uwagi: 1, zgodny: 0 };
+const shape = (j) => ({
+  verdict: j.verdict,
+  summary: String(j.summary || ''),
+  issues: (Array.isArray(j.issues) ? j.issues.slice(0, 20) : []).map((i) => ({ severity: i.severity, where: String(i.where || ''), claim: String(i.claim || ''), evidence: String(i.evidence || ''), fix: String(i.fix || '') })),
+  cached: !!j.cached
+});
+
+/** Panel of three Claude Opus 5.5 reviewers (clinical geneticist, laboratory, patient communication). */
 export async function requestReview(c) {
   if (!(await reviewAvailable())) return { error: 'unavailable' };
-  const body = JSON.stringify({ facts: buildFacts(c), report: buildReport(c) });
+  const body = JSON.stringify({ facts: buildFacts(c), report: buildReport(c), roles: ROLES });
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 180000);
+  const timer = setTimeout(() => ctl.abort(), 240000);
   try {
     const r = await fetch(`${OMIM_PROXY_URL.replace(/\/$/, '')}/review`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: ctl.signal });
     const j = await r.json().catch(() => ({ error: 'bad_json' }));
     if (!r.ok) return { error: j.error || `http_${r.status}` };
-    const issues = Array.isArray(j.issues) ? j.issues.slice(0, 20) : [];
+    const at = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    if (!Array.isArray(j.panel)) return { ...shape(j), model: j.model || 'claude-opus-5-5', at }; // older worker: single reviewer
+    const panel = j.panel.map((p) => (p.error ? { role: p.role, name: p.name, error: p.error } : { role: p.role, name: p.name, ...shape(p) }));
+    const ok = panel.filter((p) => !p.error);
+    const worst = ok.reduce((w, p) => (SEV[p.verdict] > SEV[w] ? p.verdict : w), 'zgodny');
     return {
-      verdict: j.verdict,
-      summary: String(j.summary || ''),
-      issues: issues.map((i) => ({ severity: i.severity, where: String(i.where || ''), claim: String(i.claim || ''), evidence: String(i.evidence || ''), fix: String(i.fix || '') })),
+      panel,
+      verdict: ok.length ? worst : 'blad',
+      summary: ok.map((p) => `${p.name}: ${p.summary}`).join(' '),
+      issues: ok.flatMap((p) => p.issues.map((i) => ({ ...i, role: p.name }))),
       model: j.model || 'claude-opus-5-5',
-      cached: !!j.cached,
-      at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      cached: ok.length > 0 && ok.every((p) => p.cached),
+      at
     };
   } catch (e) {
     return { error: e.name === 'AbortError' ? 'timeout' : 'network' };

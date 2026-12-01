@@ -14,7 +14,8 @@
  *   GET /omim?mim=237450,219700         → [{ mim, title, inheritance, onset, synopsis: [{ section, items[] }] }]
  *   GET /ncbi/esearch.fcgi?db=clinvar&… → pass-through to NCBI E-utilities (db: clinvar | omim | gene | medgen)
  *   GET /ncbi/esummary.fcgi?db=clinvar&…
- *   POST /review  { report, facts }     → { verdict, summary, issues[] } — Claude Opus 5.5 checks the AI-written
+ *   POST /review  { report, facts, roles? } → { verdict, summary, issues[] } or, with roles
+ *                 (kliniczny | laboratoryjny | pacjent), { panel: [ {role, name, verdict, summary, issues[]} ] } — Claude Opus 5.5 checks the AI-written
  *                                          report against the database facts (cached 30 days per identical input)
  *
  * Responses are cached at the Cloudflare edge (OMIM 7 days, NCBI 1 day) to stay well inside OMIM/NCBI limits.
@@ -79,32 +80,53 @@ Zasady:
 - verdict: "zgodny" gdy brak uwag średnich i wysokich, "uwagi" gdy są średnie, "istotne_bledy" gdy jest choć jedna wysoka.
 - Pisz po polsku, zwięźle. summary: 1–2 zdania.`;
 
+/* Panel of three reviewers: same rules, different focus. */
+const REVIEW_ROLES = {
+  kliniczny: {
+    name: 'Genetyk kliniczny',
+    focus: `TWOJA ROLA: specjalista genetyki klinicznej. Skup się na:
+- czy wniosek kliniczny i nazwa choroby wynikają z wariantu i danych (ClinVar, ClinGen, OMIM), a nie są dopowiedziane;
+- sposób dziedziczenia i jego zgodność z ClinGen/OMIM oraz z zygotycznością i fazą wariantów (cis/trans);
+- ryzyko dla krewnych i plan badań kaskadowych (kogo badać, kolejność, badania predykcyjne u dzieci);
+- spójność między wnioskiem, uzasadnieniem, rodowodem i zaleceniami.
+Pomijaj szczegóły nomenklatury i styl tekstu dla pacjenta — zajmują się nimi inni recenzenci.`
+  },
+  laboratoryjny: {
+    name: 'Diagnosta laboratoryjny',
+    focus: `TWOJA ROLA: diagnosta laboratoryjny / genetyk molekularny. Skup się na:
+- zapisie wariantu: HGVS c./p., transkrypt (MANE), genom referencyjny, wynik walidacji (VariantValidator / Ensembl);
+- czy dane z ClinVar, gnomAD i predyktorów in silico są przytoczone poprawnie i bez nadinterpretacji (PP3/BP4 to dowód pomocniczy, nie klasyfikacja);
+- CNV: koordynaty, genom referencyjny, pokrycie z rekordami ClinVar, wrażliwość na dawkę (ClinGen HI/TS);
+- nieuzasadnione klasy ACMG lub kryteria podane bez dowodów; dobór metody potwierdzenia u krewnych (Sanger, MLPA, mikromacierz).
+Pomijaj poradnictwo rodzinne i styl tekstu dla pacjenta — zajmują się nimi inni recenzenci.`
+  },
+  pacjent: {
+    name: 'Komunikacja z pacjentem',
+    focus: `TWOJA ROLA: specjalista komunikacji medycznej (poradnictwo genetyczne). Oceniaj WYŁĄCZNIE teksty przeznaczone dla pacjenta (report.patient) i ich zgodność z faktami:
+- prosty, zrozumiały język bez żargonu lub z jego wyjaśnieniem;
+- brak straszenia, brak nadmiernej pewności i obietnic; poprawne przedstawienie ryzyka (zwiększone ryzyko ≠ pewność choroby, nosicielstwo ≠ choroba);
+- czy tekst nie zawiera danych osobowych;
+- czy wyraźnie odsyła do lekarza genetyka i nie wygląda na rozpoznanie;
+- czy kroki dla pacjenta i rodziny są wykonalne i zgodne z faktami.
+Pomijaj szczegóły laboratoryjne i kliniczne — zajmują się nimi inni recenzenci.`
+  }
+};
+
 async function sha256Hex(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function handleReview(request, env, ctx) {
-  if (!env.ANTHROPIC_API_KEY) return { status: 503, body: { error: 'review_not_configured' } };
-  const raw = await request.text();
-  if (raw.length > REVIEW_MAX_BYTES) return { status: 413, body: { error: 'too_large' } };
-  let input;
-  try {
-    input = JSON.parse(raw);
-  } catch (e) {
-    return { status: 400, body: { error: 'bad_json' } };
-  }
-  if (!input || typeof input.report !== 'object' || typeof input.facts !== 'object') return { status: 400, body: { error: 'report_and_facts_required' } };
-  const payload = JSON.stringify({ facts: input.facts, report: input.report });
-
-  // identical input → cached answer (no second bill)
+async function runReview(env, ctx, payload, role) {
+  const R = REVIEW_ROLES[role];
+  const system = R ? `${REVIEW_SYSTEM}\n\n${R.focus}` : REVIEW_SYSTEM;
+  // identical input + role → cached answer (no second bill)
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const key = new Request(`https://gencode-review.cache/${await sha256Hex(REVIEW_MODEL + payload)}`);
+  const key = new Request(`https://gencode-review.cache/${await sha256Hex(REVIEW_MODEL + (role || '') + payload)}`);
   if (cache) {
     const hit = await cache.match(key);
     if (hit) return { status: 200, body: { ...(await hit.json()), cached: true } };
   }
-
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -118,7 +140,7 @@ async function handleReview(request, env, ctx) {
       max_tokens: 16000,
       fallbacks: 'default', // if the model declines on a safety classifier, the API reruns on a fallback model
       output_config: { effort: 'high', format: { type: 'json_schema', schema: REVIEW_SCHEMA } },
-      system: REVIEW_SYSTEM,
+      system,
       messages: [{ role: 'user', content: `Zrecenzuj raport. Dane wejściowe (JSON):\n${payload}` }]
     })
   });
@@ -133,15 +155,32 @@ async function handleReview(request, env, ctx) {
   } catch (e) {
     return { status: 502, body: { error: 'bad_output' } };
   }
-  const out = {
-    ...review,
-    model: j.model || REVIEW_MODEL,
-    usage: { input: j.usage?.input_tokens || 0, output: j.usage?.output_tokens || 0 }
-  };
+  const out = { ...review, model: j.model || REVIEW_MODEL, usage: { input: j.usage?.input_tokens || 0, output: j.usage?.output_tokens || 0 } };
   if (cache) {
     ctx?.waitUntil?.(cache.put(key, new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${REVIEW_TTL}` } })));
   }
   return { status: 200, body: out };
+}
+
+async function handleReview(request, env, ctx) {
+  if (!env.ANTHROPIC_API_KEY) return { status: 503, body: { error: 'review_not_configured' } };
+  const raw = await request.text();
+  if (raw.length > REVIEW_MAX_BYTES) return { status: 413, body: { error: 'too_large' } };
+  let input;
+  try {
+    input = JSON.parse(raw);
+  } catch (e) {
+    return { status: 400, body: { error: 'bad_json' } };
+  }
+  if (!input || typeof input.report !== 'object' || typeof input.facts !== 'object') return { status: 400, body: { error: 'report_and_facts_required' } };
+  const payload = JSON.stringify({ facts: input.facts, report: input.report });
+  // panel: { roles: ['kliniczny','laboratoryjny','pacjent'] } → three reviews in parallel
+  if (Array.isArray(input.roles) && input.roles.length) {
+    const roles = [...new Set(input.roles.filter((r) => REVIEW_ROLES[r]))].slice(0, 3);
+    const results = await Promise.all(roles.map((role) => runReview(env, ctx, payload, role).then((o) => ({ role, name: REVIEW_ROLES[role].name, ...(o.status === 200 ? o.body : { error: o.body.error || 'failed', status: o.body.status }) }))));
+    return { status: 200, body: { panel: results, model: REVIEW_MODEL } };
+  }
+  return runReview(env, ctx, payload, null);
 }
 
 function allowedOrigins(env) {
