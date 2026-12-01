@@ -713,15 +713,17 @@ export async function liveLookup(c, onProgress = () => {}) {
 
 const fmtAf = (af) => (af === 0 ? '0' : af < 0.0001 ? af.toExponential(2) : af.toPrecision(3));
 const both = (pl, en = pl) => ({ pl, en });
+/** Polish number agreement: 1 nakładająca się, 2–4 nakładające się, 5+ nakładających się */
+const plOverlap = (n) => (n === 1 ? 'nakładająca się' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'nakładające się' : 'nakładających się');
 
 /* ---------------- mode of inheritance: OMIM first, then what the analysis inferred ---------------- */
 const INH = {
-  AR: { pl: 'Autosomalne recesywne (AR)', en: 'Autosomal recessive (AR)', risk: '25', unit: '% ryzyka', sub: 'kolejne dziecko pary nosicieli', gauge: '25%', dash: '95 302' },
-  DIGENIC: { pl: 'Digeniczne recesywne', en: 'Digenic recessive', risk: '25', unit: '% ryzyka', sub: 'kolejne dziecko pary nosicieli (oba geny)', gauge: '25%', dash: '95 302' },
-  AD: { pl: 'Autosomalne dominujące (AD)', en: 'Autosomal dominant (AD)', risk: '50', unit: '% ryzyka', sub: 'każde dziecko nosiciela', gauge: '50%', dash: '145 302' },
-  XLR: { pl: 'Sprzężone z X recesywne (XLR)', en: 'X-linked recessive (XLR)', risk: '50', unit: '% synów', sub: 'synowie nosicielki', gauge: '50%', dash: '145 302' },
-  XLD: { pl: 'Sprzężone z X dominujące (XLD)', en: 'X-linked dominant (XLD)', risk: '50', unit: '% ryzyka', sub: 'dzieci chorej matki', gauge: '50%', dash: '145 302' },
-  MITO: { pl: 'Mitochondrialne (matczyne)', en: 'Mitochondrial (maternal)', risk: '—', unit: '', sub: 'zależne od heteroplazmii', gauge: '—', dash: '0 302' }
+  AR: { pl: 'Autosomalne recesywne (AR)', en: 'Autosomal recessive (AR)', risk: '25', unit: '% ryzyka', unitEn: '% risk', sub: 'kolejne dziecko pary nosicieli', subEn: 'next child of a carrier couple', gauge: '25%', dash: '95 302' },
+  DIGENIC: { pl: 'Digeniczne recesywne', en: 'Digenic recessive', risk: '25', unit: '% ryzyka', unitEn: '% risk', sub: 'kolejne dziecko pary nosicieli (oba geny)', subEn: 'next child of a carrier couple (both genes)', gauge: '25%', dash: '95 302' },
+  AD: { pl: 'Autosomalne dominujące (AD)', en: 'Autosomal dominant (AD)', risk: '50', unit: '% ryzyka', unitEn: '% risk', sub: 'każde dziecko nosiciela', subEn: 'each child of a carrier', gauge: '50%', dash: '145 302' },
+  XLR: { pl: 'Sprzężone z X recesywne (XLR)', en: 'X-linked recessive (XLR)', risk: '50', unit: '% synów', unitEn: '% of sons', sub: 'synowie nosicielki', subEn: 'sons of a carrier mother', gauge: '50%', dash: '145 302' },
+  XLD: { pl: 'Sprzężone z X dominujące (XLD)', en: 'X-linked dominant (XLD)', risk: '50', unit: '% ryzyka', unitEn: '% risk', sub: 'dzieci chorej matki', subEn: 'children of an affected mother', gauge: '50%', dash: '145 302' },
+  MITO: { pl: 'Mitochondrialne (matczyne)', en: 'Mitochondrial (maternal)', risk: '—', unit: '', sub: 'zależne od heteroplazmii', subEn: 'depends on heteroplasmy', gauge: '—', dash: '0 302' }
 };
 function inhClass(text) {
   const t = String(text || '').toLowerCase();
@@ -884,6 +886,10 @@ function rewriteForScenario(c, live) {
   for (const m of c.pedigreeMembers || []) {
     if (isParent(m, c) && F.parents) {
       m.testMethod = { pl: F.parents.test, en: F.parents.test };
+      if (sc === 'AR_AFFECTED') {
+        m.condition = both(m.sex === 'F' ? 'Prawdopodobna nosicielka — do potwierdzenia' : 'Prawdopodobny nosiciel — do potwierdzenia', 'Probable carrier — to be confirmed');
+        m.clinicalRationale = both('W chorobie recesywnej oboje rodzice są zwykle nosicielami; badanie to potwierdza (rzadko: jednorodzicielska disomia lub delecja) i określa ryzyko dla rodzeństwa.', 'In a recessive disorder both parents are usually carriers; testing confirms this and sets the risk for siblings.');
+      }
       if (m.riskByScenario?.pending) m.riskByScenario.pending.risk = F.parents.risk;
       m.phenotype = 'unknown';
     }
@@ -891,6 +897,13 @@ function rewriteForScenario(c, live) {
       if (F.proband.phenotype) m.phenotype = F.proband.phenotype;
       m.testMethod = { pl: F.proband.test, en: F.proband.test };
     }
+  }
+  // recessive picture: the "inherited vs. de novo" note belongs to dominant disorders
+  if ((sc === 'AR_AFFECTED' || sc === 'AR_CARRIER') && c.integrityAndProvenance?.uncertaintyNote?.pl) {
+    const u = c.integrityAndProvenance.uncertaintyNote;
+    const ar = sc === 'AR_AFFECTED' ? 'Zalecane badanie rodziców w celu potwierdzenia nosicielstwa u obojga (rzadko: jednorodzicielska disomia lub delecja na drugim allelu).' : 'Badanie partnera/partnerki zalecane przy planowaniu rodziny (nosicielstwo).';
+    u.pl = u.pl.replace(/Wymagane badanie segregacji u rodziców[^.]*de novo\./, ar);
+    u.en = String(u.en || '').replace(/Parental segregation testing[^.]*de novo status\./, sc === 'AR_AFFECTED' ? 'Parental testing advised to confirm both are carriers.' : 'Partner testing advised for family planning.');
   }
   // the interpretation line states the source instead of "clinical and pedigree picture indicates"
   const ip = c.integrityAndProvenance;
@@ -957,9 +970,9 @@ function refreshReportTexts(c, live, geneBefore) {
     const nP = rows.filter((r) => /pathogenic/i.test(r.classification) && !/benign|uncertain|conflict/i.test(r.classification)).length;
     const nB = rows.filter((r) => /benign/i.test(r.classification) && !/pathogenic/i.test(r.classification)).length;
     const nU = rows.length - nP - nB;
-    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ' — genom referencyjny wywnioskowany, opis go nie podaje' : ''}): ClinVar — ${live.clinvar?.count ?? 0} nakładających się CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}${rows.length ? `; wśród ${rows.length} najbliższych: ${nP} (prawdop.) patogennych, ${nU} niepewnych/sprzecznych, ${nB} (prawdop.) łagodnych` : ''}${c.scienceAnalysis?.clingenCnvNote ? `. ${c.scienceAnalysis.clingenCnvNote}` : ''}`;
+    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ' — genom referencyjny wywnioskowany, opis go nie podaje' : ''}): ClinVar — ${live.clinvar?.count ?? 0} ${plOverlap(live.clinvar?.count ?? 0)} CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}${rows.length ? `; wśród ${rows.length} najbliższych: ${nP} (prawdop.) patogennych, ${nU} niepewnych/sprzecznych, ${nB} (prawdop.) łagodnych` : ''}${c.scienceAnalysis?.clingenCnvNote ? `. ${c.scienceAnalysis.clingenCnvNote}` : ''}`;
   }
-  const dbSentence = `${c.hgvsInvalid ? 'UWAGA: zapis wariantu nie zgadza się z sekwencją referencyjną (literówka lub błąd odczytu) — interpretacja i badania rodziny wstrzymane do potwierdzenia w laboratorium. ' : ''}Dane z baz (na żywo ${live.checkedAt}): ${dbLine}.`;
+  const dbSentence = `${c.hgvsInvalid ? 'UWAGA: zapis wariantu nie zgadza się z sekwencją referencyjną (literówka lub błąd odczytu) — interpretacja i badania rodziny wstrzymane do potwierdzenia w laboratorium. ' : ''}Dane z baz (na żywo ${live.checkedAt}): ${String(dbLine).replace(/[.\s]+$/, '')}.`;
   if (c.q2Analysis?.verdictBanner && !/Dane z baz \(na żywo/.test(c.q2Analysis.verdictBanner.pl || '')) {
     c.q2Analysis.verdictBanner.pl = tidy(`${c.q2Analysis.verdictBanner.pl} ${dbSentence}`);
   }
@@ -1203,7 +1216,7 @@ function applyInheritance(c, live) {
   // the header shows "category • inheritance": keep the category neutral so the inheritance is not repeated or contradicted
   c.category = { pl: 'Genetyka kliniczna', en: 'Clinical genetics' };
   const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
-  t.cond2 = { title: { pl: 'Ryzyko powtórzenia', en: 'Recurrence risk' }, sub: { pl: d ? d.sub : 'wymaga ustalenia rozpoznania', en: d ? d.sub : 'needs a diagnosis' }, val: d ? d.risk : '—', unit: d ? d.unit : '', activeTick: d && d.risk === '25' ? 4 : d && d.risk === '50' ? 6 : 1 };
+  t.cond2 = { title: { pl: 'Ryzyko powtórzenia', en: 'Recurrence risk' }, sub: { pl: d ? d.sub : 'wymaga ustalenia rozpoznania', en: d ? d.subEn || d.sub : 'needs a diagnosis' }, val: d ? d.risk : '—', unit: d ? { pl: d.unit, en: d.unitEn || d.unit } : '', activeTick: d && d.risk === '25' ? 4 : d && d.risk === '50' ? 6 : 1 };
   t.gauge = { ...(t.gauge || {}), val: d ? d.gauge : '—', unit: { pl: d ? `Ryzyko ${c.inheritanceClass}` : 'nieustalone', en: d ? `${c.inheritanceClass} risk` : 'undetermined' }, dashArray: d ? d.dash : '0 302' };
   t.widePill = { ...(t.widePill || {}), sub: { pl, en: c.inheritanceMode.en } };
   // the gene card badge must say the same inheritance as the rest of the report
@@ -1370,9 +1383,9 @@ export function applyLiveData(c, live) {
       ? {
           variationId: best ? best.accession : '—',
           significance: best
-            ? `${live.clinvar.count} nakładających się CNV w ClinVar; wśród ${rows.length} najbliższych: ${dist} (najbliższy ${best.accession}: ${best.classification}, wzajemne pokrycie ${Math.round(best.overlap * 100)}%) — to wpisy innych osób, nie klasyfikacja tego wyniku`
+            ? `${live.clinvar.count} ${plOverlap(live.clinvar.count)} CNV w ClinVar; wśród ${rows.length} najbliższych: ${dist} (najbliższy ${best.accession}: ${best.classification}, wzajemne pokrycie ${Math.round(best.overlap * 100)}%) — to wpisy innych osób, nie klasyfikacja tego wyniku`
             : `brak nakładających się CNV tego typu w ClinVar`,
-          stars: best && best.stars ? '★'.repeat(best.stars) : ''
+          stars: '' // the review stars belong to someone else's entry, not to this result
         }
       : { variationId: '—', significance: `błąd zapytania (${live.clinvarError})`, stars: '' };
     rows.forEach((r) =>
@@ -1387,7 +1400,7 @@ export function applyLiveData(c, live) {
     };
     c.dashboardTelemetry.card2 = {
       title: both('ClinVar CNV (na żywo)', 'ClinVar CNV (live)'),
-      sub: `${live.clinvar?.count ?? '—'} nakładających się`,
+      sub: live.clinvar?.count != null ? `${live.clinvar.count} ${plOverlap(live.clinvar.count)}` : '—',
       badgeVal: rows.length ? `${nP} P · ${nB} B` : '—',
       badgeUnit: rows.length ? `z ${rows.length}` : ' '
     };

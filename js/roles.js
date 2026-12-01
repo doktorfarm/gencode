@@ -7,7 +7,7 @@
  * Bez parametru role aplikacja działa jak dotąd (przypadki demonstracyjne z linków ?case=…).
  */
 
-import { sanitizeUntrustedCase } from './sanitize.js?v=2';
+import { sanitizeUntrustedCase } from './sanitize.js?v=3';
 
 const MY_CASES_KEY = 'gencode_my_cases_v1';
 const ROLE_KEY = 'gencode_role_v1';
@@ -157,6 +157,11 @@ export function installRoles(app, { CASES_DATA }) {
   const L = () => T[app.lang === 'en' ? 'en' : 'pl'];
   const body = document.body;
   body.dataset.role = role;
+  // the patient reads about themself: "your result in plain words", not the clinician's section label
+  if (role === 'patient') {
+    document.getElementById('patient-badge-text')?.setAttribute('data-i18n', 'patient_badge_self');
+    app.applyTranslations?.();
+  }
   const badge = document.getElementById('gc-role-badge');
   if (badge) {
     badge.textContent = role === 'patient' ? L().patientBadge : L().clinicianBadge;
@@ -387,5 +392,12 @@ export function installRoles(app, { CASES_DATA }) {
     renderMyCases();
     if (params.get('action') === 'new' && !own.length) app.openCaseModal();
   }
+  // labels set here (role badge, case menu, delete button) follow a language switch too
+  const setLang = app.setLanguage.bind(app);
+  app.setLanguage = (lang) => {
+    setLang(lang);
+    if (badge) badge.textContent = role === 'patient' ? L().patientBadge : L().clinicianBadge;
+    if (role === 'clinician') renderMyCases();
+  };
   return true;
 }

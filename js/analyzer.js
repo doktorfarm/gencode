@@ -298,11 +298,17 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   // "fragment" removed: MLPA/CNV reports say "delecja fragmentu genu" for germline findings
   const isSomaticMentioned = /\bguz|somatycz|\btumou?r|FFPE|tkank\w* nowotwor|tissue/i.test(input);
   // sample material only when the report names it — never assumed
-  const sample = /\bEDTA\b|krew|krwi|\bblood\b|leukocyt/i.test(input) ? 'blood'
-    : /osocz|\bplasma\b|cfDNA|ctDNA/i.test(input) ? 'plasma'
-    : /ślin|\bsaliva\b/i.test(input) ? 'saliva'
-    : /wymaz|\bswab\b/i.test(input) ? 'swab'
-    : /kosmówk|płyn\w* owodniow|amniocyt|\bCVS\b|chorionic|amniotic/i.test(input) ? 'prenatal'
+  // read only where the report says what was tested ("Materiał: …", "DNA z krwi …"); a control sample is not it
+  const sampleCtx = ((input.match(/(?:materia[łl]\p{L}*(?:\s+(?:badany|biologiczny|do\s+badania))?|rodzaj\s+próbki|typ\s+próbki|próbk\p{L}*|sample(?:\s+type)?|specimen)\s*[:\-–]\s*([^\n;]{0,60})/iu) || [])[1]
+    || (input.match(/\b(?:DNA|RNA)\s+(?:\p{L}+\s+){0,2}z\s+((?:krwi|śliny|wymazu|osocza|płynu owodniowego|kosmówki)[^\n.;]{0,30})/iu) || [])[1]
+    || (input.match(/\b(?:krew\s+obwodowa|krew\s+EDTA|peripheral\s+blood)\b[^\n.;]{0,20}/i) || [])[0]
+    || '').trim();
+  const sampleFrom = /kontrol|control/i.test(sampleCtx) ? '' : sampleCtx;
+  const sample = /\bEDTA\b|krew|krwi|\bblood\b|leukocyt/i.test(sampleFrom) ? 'blood'
+    : /osocz|\bplasma\b|cfDNA|ctDNA/i.test(sampleFrom) ? 'plasma'
+    : /ślin|\bsaliva\b/i.test(sampleFrom) ? 'saliva'
+    : /wymaz|\bswab\b/i.test(sampleFrom) ? 'swab'
+    : /kosmówk|płyn\w* owodniow|amniocyt|\bCVS\b|chorionic|amniotic/i.test(sampleFrom) ? 'prenatal'
     : null;
   const SAMPLE_TXT = {
     blood: { pl: 'Krew obwodowa (wg wyniku)', en: 'Peripheral blood (per report)', id: 'SMP-KREW' },
@@ -322,7 +328,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   const isNegative = isNegativeText && !hgvsCMatch && !cnvMatch;
   const probandSex = /\b(pacjentk|kobiet|dziewczyn|córk|probantk|patient is female|woman|girl)/i.test(input)
     ? "F"
-    : /\b(pacjent\b|pacjenta\b|pacjentem\b|mężczyzn|chłop|syn\b|probant\b|male\b|man\b|boy\b)/i.test(input) ? "M" : "F";
+    : /\b(pacjent\b|pacjenta\b|pacjentem\b|mężczyzn|chłop|syn\b|probant\b|male\b|man\b|boy\b)/i.test(input) ? "M" : "U"; // not stated: diamond
   const isRecessive = /recesyw|\bCFTR\b|mukowiscydoz|\bSMN1\b|\bSMA\b|rdzeniowy zanik mięśni|fenyloketonuri|\bPAH\b|\bGJB2\b|\bHBB\b/.test(input) || /recesyw|mukowiscydoz|fenyloketonuri/i.test(input);
   const isXLinked = /\bDMD\b|\bFMR1\b|\bMECP2\b|\bF8\b|\bF9\b/.test(input) || /Duchenne|łamliwego X|hemofili|sprzężon|zespół Retta|Rett syndrome/i.test(input);
   const isCytogenetic = Boolean(karyotypeMatch) || /kariotyp|poronień|poronienia|aberracj|chromosom/i.test(input);
@@ -363,6 +369,8 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   // zygosity as a noun, whatever grammatical case the report used ("w stanie heterozygotycznym" → "heterozygota")
   const zygRaw = zygMatch ? zygMatch[0].toLowerCase() : "";
   const zygosity = !zygRaw ? "" : /złożon|compound/.test(zygRaw) ? "złożona heterozygota" : /^homo/.test(zygRaw) ? "homozygota" : /^hetero/.test(zygRaw) ? "heterozygota" : /^hemi/.test(zygRaw) ? "hemizygota" : zygRaw;
+  // recessive picture: a known AR gene, or both copies changed (homozygote / compound heterozygote)
+  const arLike = isRecessive || /^homozygota$|złożona/.test(zygosity);
   const hgvs_p = hgvsPMatch ? hgvsPMatch[0] : "";
 
   const inheritancePl = isRecessive
@@ -584,10 +592,14 @@ export function analyzeOfflineGeneralGenetics({ text }) {
       uncertaintyNote: {
         pl: isSomaticMentioned
           ? "Wymagana weryfikacja z krwi obwodowej (EDTA) w celu odróżnienia zmiany konstytucyjnej od somatycznej."
-          : "Wymagane badanie segregacji u rodziców (II-1, II-2) w celu potwierdzenia pochodzenia allelu vs. mutacji de novo.",
+          : arLike
+            ? "Zalecane badanie rodziców (II-1, II-2) w celu potwierdzenia nosicielstwa u obojga (rzadko: jednorodzicielska disomia lub delecja na drugim allelu)."
+            : "Wymagane badanie segregacji u rodziców (II-1, II-2) w celu potwierdzenia pochodzenia allelu vs. mutacji de novo.",
         en: isSomaticMentioned
           ? "Peripheral blood (EDTA) verification is required to distinguish germline from somatic origin."
-          : "Parental segregation testing (II-1, II-2) is required to confirm inherited vs. de novo status."
+          : arLike
+            ? "Parental testing (II-1, II-2) is advised to confirm that both are carriers (rarely: uniparental disomy or a deletion on the other allele)."
+            : "Parental segregation testing (II-1, II-2) is required to confirm inherited vs. de novo status."
       },
       sources: [
         { db: "ClinVar / OMIM", version: "—", id: `${gene} (${hgvs_c})`, status: "Nie sprawdzono — analiza offline" },
@@ -643,10 +655,10 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         name: { pl: "Ojciec probanta", en: "Proband's Father" },
         sex: "M", age: { pl: "Ojciec", en: "Father" }, subLabel: { pl: "krewny I stopnia", en: "1° relative" },
         deceased: false, phenotype: "unknown",
-        condition: { pl: "Ustalenie linii przekazującej wariant (lub wykluczenie mutacji de novo)", en: "Determination of transmitting parental line (or de novo exclusion)" },
+        condition: arLike ? { pl: "Prawdopodobny nosiciel — do potwierdzenia", en: "Probable carrier — to be confirmed" } : { pl: "Ustalenie linii przekazującej wariant (lub wykluczenie mutacji de novo)", en: "Determination of transmitting parental line (or de novo exclusion)" },
         x: 440, y: 215, priority: "step2",
         testMethod: { pl: `Celowane badanie ${gene} ${hgvs_c} z krwi obwodowej`, en: `Targeted ${gene} ${hgvs_c} peripheral blood test` },
-        clinicalRationale: { pl: "Badanie rodziców pozwala określić pochodzenie allelu (ojcowskie vs. matczyne vs. de novo).", en: "Parental testing establishes paternal vs. maternal origin or de novo status." },
+        clinicalRationale: arLike ? { pl: "W chorobie recesywnej oboje rodzice są zwykle nosicielami; badanie to potwierdza i określa ryzyko dla rodzeństwa.", en: "In a recessive disorder both parents are usually carriers; testing confirms this and sets the risk for siblings." } : { pl: "Badanie rodziców pozwala określić pochodzenie allelu (ojcowskie vs. matczyne vs. de novo).", en: "Parental testing establishes paternal vs. maternal origin or de novo status." },
         riskByScenario: {
           pending: { risk: isRecessive ? "100% (Nosiciel AR)" : "50% / Etap 2", actionPl: `Badanie celowane w kierunku ${gene} ${hgvs_c}`, actionEn: `Targeted test for ${gene} ${hgvs_c}` },
           germline_paternal: { risk: "100%", actionPl: "Nosiciel — kaskadowe badanie linii ojczystej", actionEn: "Carrier — cascade test paternal branch" },
@@ -659,10 +671,10 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         name: { pl: "Matka probanta", en: "Proband's Mother" },
         sex: "F", age: { pl: "Matka", en: "Mother" }, subLabel: { pl: "krewna I stopnia", en: "1° relative" },
         deceased: false, phenotype: "unknown",
-        condition: { pl: "Ustalenie linii przekazującej wariant", en: "Determination of transmitting parental line" },
+        condition: arLike ? { pl: "Prawdopodobna nosicielka — do potwierdzenia", en: "Probable carrier — to be confirmed" } : { pl: "Ustalenie linii przekazującej wariant", en: "Determination of transmitting parental line" },
         x: 720, y: 215, priority: "step2",
         testMethod: { pl: `Celowane badanie ${gene} ${hgvs_c} z krwi obwodowej`, en: `Targeted ${gene} ${hgvs_c} peripheral blood test` },
-        clinicalRationale: { pl: "Badanie matki pozwala określić pochodzenie allelu w linii matczynej.", en: "Establishes whether the variant segregates on the maternal side." },
+        clinicalRationale: arLike ? { pl: "W chorobie recesywnej oboje rodzice są zwykle nosicielami; badanie to potwierdza i określa ryzyko dla rodzeństwa.", en: "In a recessive disorder both parents are usually carriers; testing confirms this and sets the risk for siblings." } : { pl: "Badanie matki pozwala określić pochodzenie allelu w linii matczynej.", en: "Establishes whether the variant segregates on the maternal side." },
         riskByScenario: {
           pending: { risk: isRecessive || isXLinked ? "100% (Nosicielka)" : "50% / Etap 2", actionPl: `Badanie celowane w kierunku ${gene} ${hgvs_c}`, actionEn: `Targeted test for ${gene} ${hgvs_c}` },
           germline_paternal: { risk: "0%", actionPl: "Wynik ujemny", actionEn: "Negative result" },

@@ -173,7 +173,7 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     const c = applyLiveData(offline('Pacjent, gen DMD c.31+1G>A, hemizygota.'), small('DMD', 'c.31+1G>A', 'X', ['Duchenne muscular dystrophy'], { omim: omim('DMD', [['310200', 'Duchenne muscular dystrophy', 'X-linked recessive'], ['300376', 'Becker muscular dystrophy', 'X-linked recessive']]) }));
     assert.equal(c.inheritanceClass, 'XLR');
     assert.equal(c.scenario, 'XLR');
-    assert.equal(c.dashboardTelemetry.cond2.unit, '% synów');
+    assert.deepEqual(c.dashboardTelemetry.cond2.unit, { pl: '% synów', en: '% of sons' });
   });
   test('OMIM mieszany (AR + AD) bez dopasowania z ClinVar → „Nieustalone”, bez liczb ryzyka', () => {
     const c = applyLiveData(offline('Gen GJB2 c.35del, heterozygota.'), small('GJB2', 'c.35del', '13', null, { omim: omim('GJB2', [['220290', 'Deafness, autosomal recessive 1A', 'Autosomal recessive'], ['601544', 'Deafness, autosomal dominant 3A', 'Autosomal dominant']]) }));

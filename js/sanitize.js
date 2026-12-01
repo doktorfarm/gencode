@@ -39,7 +39,7 @@ export function sanitizeUntrustedCase(c) {
       ...m,
       x: Number.isFinite(+m.x) ? +m.x : 0,
       y: Number.isFinite(+m.y) ? +m.y : 0,
-      sex: m.sex === 'M' ? 'M' : 'F'
+      sex: m.sex === 'M' ? 'M' : m.sex === 'U' ? 'U' : 'F'
     }));
   }
   return s;

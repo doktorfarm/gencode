@@ -602,7 +602,8 @@ body[data-role="patient"] .scroll-up-fab { display: none !important; }
 body[data-role="patient"] #btn-toggle-pcard { display: none; }
 /* patient: no exam/ISCN drawing switch or SVG export, no clinical inspector jargon */
 body[data-role="patient"] .pedigree-toolbar,
-body[data-role="patient"] #member-inspector .inspector-tag { display: none !important; }
+body[data-role="patient"] #member-inspector,
+body[data-role="patient"] #active-case-badge { display: none !important; }
 body[data-role="patient"] .gc-pcard.is-collapsed .pcard-body { max-height: none; }
 body[data-role="patient"] .gc-pcard.is-collapsed .pcard-body::after { display: none; }
 @media (max-width: 760px) {
@@ -776,3 +777,6 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
   .pedigree-svg-wrapper .pedigree-svg, .pedigree-svg-wrapper svg { min-width: 620px; }
   .pedigree-svg-wrapper::after { content: '⇆'; position: sticky; right: 6px; align-self: flex-start; color: #6A3DFF; font-size: 0.8rem; opacity: 0.7; }
 }
+
+.gc-ai-use { display: flex; gap: 8px; align-items: flex-start; font-size: 0.86rem; font-weight: 600; margin-bottom: 8px; cursor: pointer; }
+.gc-ai-use input { margin-top: 3px; width: 18px; height: 18px; }

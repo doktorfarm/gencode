@@ -10,14 +10,14 @@
  */
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
-import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode25';
+import { renderPedigreeSVG } from './pedigree.js?v=gencode14';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode26';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=8';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=2';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=26';
+import { installRoles } from './roles.js?v=9';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=27';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=14';
+import { requestReview, reviewAvailable } from './review.js?v=15';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -48,6 +48,8 @@ const UI_TRANSLATIONS = {
     share_copy: "Kopiuj link",
     test_badge: "Wersja testowa",
     ai_code_label: "Kod dostępu do analizy AI (otrzymany od autora)",
+    ai_use_label: "Użyj analizy AI (zużywa dzienny limit; bez zaznaczenia — analiza lokalna i bazy na żywo)",
+    ai_off_hint: "Analiza lokalna w przeglądarce + sprawdzenie baz na żywo (bez AI, bez limitu). Zaznacz „Użyj analizy AI”, aby wysłać zanonimizowany tekst do AI.",
     ai_code_hint: "Bez kodu działa uproszczona analiza lokalna w przeglądarce (bez karty dla pacjenta). Do AI wysyłaj tylko dane zanonimizowane.",
     ai_remaining: "Kod przyjęty. Pozostało dziś: {n} z {m} analiz AI. Do AI wysyłaj tylko dane zanonimizowane.",
     ai_err_bad_code: "Nieprawidłowy kod dostępu. Sprawdź kod albo usuń go, aby użyć analizy lokalnej.",
@@ -77,6 +79,8 @@ const UI_TRANSLATIONS = {
     level2_pill: 'POZIOM 2 • ROZSZERZONA INTERPRETACJA KLINICZNA',
     level3_pill: 'POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA',
     live_check: 'Sprawdź w bazach',
+    key_params: 'Kluczowe parametry wariantu',
+    locus_map_tag: 'MAPA LOCUS GENOMOWEGO I STRUKTURY 3D',
     int_observed: 'POTWIERDZONA OBSERWACJA LABORATORYJNA',
     int_inferred: 'WNIOSKOWANIE I INTERPRETACJA KLINICZNA',
     int_boundary: 'KLASYFIKACJA PATOGENNOŚCI ≠ ROZPOZNANIE',
@@ -95,6 +99,7 @@ const UI_TRANSLATIONS = {
     tab_patient: 'Widok dla Pacjenta',
     btn_print: 'Drukuj / PDF',
     patient_badge: 'KOMUNIKACJA Z PACJENTEM — JĘZYK PRZYSTĘPNY I ZROZUMIAŁY',
+    patient_badge_self: 'TWÓJ WYNIK W PROSTYCH SŁOWACH',
     patient_what_it_means_title: '💡 Co ten wynik oznacza dla Ciebie i rodziny?',
     patient_family_note_title: '👨‍👩‍👧‍👦 Wyjaśnienie sytuacji w rodzinie i niepewności',
     patient_steps_title: '✅ Najważniejsze kolejne kroki do omówienia z lekarzem',
@@ -160,6 +165,8 @@ const UI_TRANSLATIONS = {
     share_copy: "Copy link",
     test_badge: "Test version",
     ai_code_label: "AI analysis access code (from the author)",
+    ai_use_label: "Use AI analysis (uses the daily limit; unticked — local analysis and live databases)",
+    ai_off_hint: "Local analysis in the browser + live database check (no AI, no limit). Tick “Use AI analysis” to send the anonymised text to the AI.",
     ai_code_hint: "Without a code a simplified local analysis runs in your browser (no patient sheet). Send only anonymised data to the AI.",
     ai_remaining: "Code accepted. Remaining today: {n} of {m} AI analyses. Send only anonymised data to the AI.",
     ai_err_bad_code: "Invalid access code. Check it, or clear it to use the local analysis.",
@@ -189,6 +196,8 @@ const UI_TRANSLATIONS = {
     level2_pill: 'LEVEL 2 • EXTENDED CLINICAL INTERPRETATION',
     level3_pill: 'LEVEL 3 • ADVANCED BIOINFORMATIC EVIDENCE & PROVENANCE',
     live_check: 'Check databases',
+    key_params: 'Key variant parameters',
+    locus_map_tag: 'GENOMIC LOCUS & 3D STRUCTURE MAP',
     int_observed: 'CONFIRMED LABORATORY OBSERVATION',
     int_inferred: 'CLINICAL INFERENCE & INTERPRETATION',
     int_boundary: 'PATHOGENICITY CLASS ≠ DIAGNOSIS',
@@ -207,6 +216,7 @@ const UI_TRANSLATIONS = {
     tab_patient: 'Patient-Friendly View',
     btn_print: 'Print / PDF',
     patient_badge: 'PATIENT COMMUNICATION — PLAIN & ACCESSIBLE MEDICAL LANGUAGE',
+    patient_badge_self: 'YOUR RESULT IN PLAIN WORDS',
     patient_what_it_means_title: '💡 What does this result mean for you and your family?',
     patient_family_note_title: '👨‍👩‍👧‍👦 Explaining family inheritance & diagnostic uncertainty',
     patient_steps_title: '✅ Most important next steps to discuss with your clinician',
@@ -382,6 +392,15 @@ class ClinicalGeneticsWorkspace {
     }
 
     document.getElementById('ai-code-input')?.addEventListener('change', () => this.refreshAiBox());
+    document.getElementById('ai-code-input')?.addEventListener('input', (e) => { if (!e.target.value.trim()) this.refreshAiBox(); });
+    // AI (paid, daily limit) runs only when ticked for this case; the saved code is offered, never used silently
+    document.getElementById('ai-use')?.addEventListener('change', (e) => {
+      const input = document.getElementById('ai-code-input');
+      if (e.target.checked && input && !input.value) { try { input.value = localStorage.getItem(AI_CODE_KEY) || ''; } catch (err) { /* storage blocked */ } }
+      if (!e.target.checked && input) input.value = '';
+      this.refreshAiBox();
+      if (e.target.checked && input && !input.value) input.focus();
+    });
     document.getElementById('custom-case-textarea')?.addEventListener('input', () => {
       if (this.uploadedImageBase64) this.resetCaseFileState();
       const rev = document.getElementById('case-review');
@@ -740,6 +759,11 @@ class ClinicalGeneticsWorkspace {
     this.resetCaseFileState();
     const ta = document.getElementById('custom-case-textarea');
     if (ta) ta.value = '';
+    // every new case starts without AI
+    const use = document.getElementById('ai-use');
+    if (use) use.checked = false;
+    const ci = document.getElementById('ai-code-input');
+    if (ci) ci.value = '';
     document.getElementById('case-modal')?.classList.remove('hidden');
     this.refreshAiBox();
   }
@@ -752,8 +776,11 @@ class ClinicalGeneticsWorkspace {
     if (!box || !input || !status) return;
     box.hidden = !aiProxyEnabled();
     if (box.hidden) return;
-    if (!input.value) { try { input.value = localStorage.getItem(AI_CODE_KEY) || ''; } catch (e) { /* storage blocked */ } }
     const dict = UI_TRANSLATIONS[this.lang];
+    const useAi = document.getElementById('ai-use')?.checked ?? true;
+    const wrap = document.getElementById('ai-code-wrap');
+    if (wrap) wrap.hidden = !useAi;
+    if (!useAi) { status.textContent = dict.ai_off_hint; status.classList.remove('is-warn'); return; }
     const code = input.value.trim();
     if (!code) { status.textContent = dict.ai_code_hint; status.classList.remove('is-warn'); return; }
     const info = await aiRemaining(code);
@@ -784,7 +811,8 @@ class ClinicalGeneticsWorkspace {
     const red = redactPersonalData(textarea?.value?.trim() || '');
     const rawText = red.text;
     if (red.removed && textarea) textarea.value = rawText;
-    const accessCode = aiProxyEnabled() ? (codeInput?.value?.trim() || '') : '';
+    const useAi = document.getElementById('ai-use')?.checked ?? true;
+    const accessCode = aiProxyEnabled() && useAi ? (codeInput?.value?.trim() || '') : '';
 
     const errEl = document.getElementById('gc-case-error');
     if (errEl) errEl.hidden = true;
@@ -802,7 +830,7 @@ class ClinicalGeneticsWorkspace {
       const el = document.getElementById('gc-case-error');
       if (el) {
         el.textContent = this.lang === 'pl'
-          ? 'To jest zdjęcie lub skan — bez kodu AI nie da się go odczytać. Wgraj wynik jako PDF z laboratorium (z tekstem), wklej tekst albo wpisz kod AI.'
+          ? 'To jest zdjęcie lub skan — bez kodu AI nie da się go odczytać. Wgraj wynik jako PDF z laboratorium (z tekstem), wklej tekst albo zaznacz „Użyj analizy AI” i wpisz kod.'
           : 'This is a photo or scan — it cannot be read without an AI code. Upload the lab PDF (with text), paste the text, or enter an AI code.';
         el.hidden = false;
       }
@@ -943,7 +971,7 @@ class ClinicalGeneticsWorkspace {
         return;
       }
       if (preview) { preview.src = red.previewUrl; preview.classList.remove('hidden'); }
-      const code = (document.getElementById('ai-code-input')?.value || '').trim();
+      const code = (document.getElementById('ai-use')?.checked ?? true) ? (document.getElementById('ai-code-input')?.value || '').trim() : '';
       const n = red.covered;
       const plPlural = n === 1 ? 'miejsce' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'miejsca' : 'miejsc';
       const covered = L ? `zamalowano ${n} ${plPlural}` : `${n} area(s) blacked out`;
@@ -984,7 +1012,7 @@ class ClinicalGeneticsWorkspace {
         return;
       }
       if (errEl) {
-        errEl.textContent = L ? 'Nie udało się odczytać tekstu ze zdjęcia. Zrób ostrzejsze zdjęcie, wgraj PDF albo wpisz kod AI.' : 'Could not read text from the photo. Take a sharper photo, upload a PDF or enter an AI code.';
+        errEl.textContent = L ? 'Nie udało się odczytać tekstu ze zdjęcia. Zrób ostrzejsze zdjęcie, wgraj PDF albo zaznacz „Użyj analizy AI” i wpisz kod.' : 'Could not read text from the photo. Take a sharper photo, upload a PDF or enter an AI code.';
         errEl.hidden = false;
       }
       return;
@@ -1161,12 +1189,12 @@ class ClinicalGeneticsWorkspace {
     setTxt('cond-1-title', pick(t.cond1?.title));
     setTxt('cond-1-sub', pick(t.cond1?.sub));
     setTxt('cond-1-val', t.cond1?.val);
-    setTxt('cond-1-unit', t.cond1?.unit);
+    setTxt('cond-1-unit', pick(t.cond1?.unit));
 
     setTxt('cond-2-title', pick(t.cond2?.title));
     setTxt('cond-2-sub', pick(t.cond2?.sub));
     setTxt('cond-2-val', t.cond2?.val);
-    setTxt('cond-2-unit', t.cond2?.unit);
+    setTxt('cond-2-unit', pick(t.cond2?.unit));
 
     const setRulerTick = (rulerId, activeIdx = 5) => {
       const ruler = document.getElementById(rulerId);
@@ -1618,7 +1646,9 @@ class ClinicalGeneticsWorkspace {
     if (kvContainer) {
       const items = [
         { label: this.lang === 'pl' ? 'Gen / Transkrypt MANE' : 'Gene / MANE Transcript', val: `${v.gene || '—'} (${v.transcript || ''})` },
-        { label: this.lang === 'pl' ? 'HGVS cDNA i białko' : 'HGVS cDNA & Protein', val: `${v.hgvs_c || '—'} ${v.hgvs_p || ''}` },
+        c.live?.kind === 'cnv'
+          ? { label: this.lang === 'pl' ? 'Opis zmiany (CNV — HGVS nie dotyczy)' : 'Change (CNV — HGVS n/a)', val: `${v.hgvs_c || '—'}` }
+          : { label: this.lang === 'pl' ? 'HGVS cDNA i białko' : 'HGVS cDNA & Protein', val: `${v.hgvs_c || '—'} ${v.hgvs_p || ''}` },
         { label: this.lang === 'pl' ? 'Pozycja genomowa / rsID' : 'Genomic position / rsID', val: `${v.genomic_grch38 || '—'} (${v.rsid || ''})` },
         { label: this.lang === 'pl' ? 'Materiał badany' : 'Sample Source', val: v.sampleSource?.[this.lang] || '—' },
         { label: this.lang === 'pl' ? 'Zygotyczność / frakcja allelu' : 'Zygosity / allele fraction', val: v.germlineLikelihood || '—' },
@@ -1918,14 +1948,18 @@ class ClinicalGeneticsWorkspace {
     const what = [v.gene, v.hgvs_c].filter(Boolean).join(' ') || (this.lang === 'pl' ? 'zmiana' : 'the variant');
     if (btnA) btnA.textContent = this.lang === 'pl' ? 'Scenariusz A: zmiana konstytucyjna (germinalna)' : 'Scenario A: constitutional (germline) change';
     if (btnB) btnB.textContent = this.lang === 'pl' ? 'Scenariusz B: zmiana wyłącznie somatyczna' : 'Scenario B: somatic-only change';
+    // "somatic only" makes sense only when tumour tissue was tested
+    const tumour = /\bguz|somatycz|\btumou?r|FFPE|nowotwor/i.test(`${this.activeCase.rawText?.pl || ''} ${v.sampleSource?.pl || ''}`);
+    if (btnB) btnB.hidden = !tumour;
+    if (!tumour && this.simScenario === 'somatic') this.simScenario = 'pending';
     const esc = escapeHtml;
     simBox.innerHTML =
       this.simScenario !== 'somatic'
         ? this.lang === 'pl'
-          ? `<strong style="display:block; margin-bottom:6px;">Scenariusz A: ${esc(what)} obecna w krwi obwodowej</strong>
+          ? `<strong style="display:block; margin-bottom:6px;">Scenariusz A: ${esc(what)} — zmiana konstytucyjna (we wszystkich komórkach)</strong>
              <ul style="padding-left:18px; line-height:1.6;"><li>Zmiana może być dziedziczona — zakres badań u krewnych zależy od modelu dziedziczenia i decyzji lekarza genetyka.</li>
              <li>Ten przypadek nie ma zdefiniowanych scenariuszy — szczegółowe zalecenia wymagają oceny klinicznej.</li></ul>`
-          : `<strong style="display:block; margin-bottom:6px;">Scenario A: ${esc(what)} present in peripheral blood</strong>
+          : `<strong style="display:block; margin-bottom:6px;">Scenario A: ${esc(what)} — constitutional change (in all cells)</strong>
              <ul style="padding-left:18px; line-height:1.6;"><li>The change may be heritable — the scope of family testing depends on the inheritance model and the clinical geneticist.</li>
              <li>No scenarios are defined for this case — detailed recommendations require clinical review.</li></ul>`
         : this.lang === 'pl'

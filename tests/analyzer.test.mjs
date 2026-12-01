@@ -268,3 +268,23 @@ describe('analyzeClinicalCase przez proxy — stub fetch (worker AI NIE jest wyw
     assert.equal(fetchLog.length, n);
   });
 });
+
+describe('pakiet 3: materiał, homozygota AR, płeć', () => {
+  const O = (text) => OFF({ text });
+  test('materiał tylko z opisu materiału; wzmianka o kontroli w osoczu go nie ustawia', () => {
+    assert.match(O('Materiał: krew obwodowa EDTA. Gen BRCA1 c.68_69del, heterozygota.').variant.sampleSource.pl, /Krew obwodowa/);
+    assert.match(O('Gen BRCA1 c.68_69del, heterozygota. Kontrola: plasma (ctDNA).').variant.sampleSource.pl, /nie podano/);
+    assert.match(O('DNA wyizolowane z krwi. Gen BRCA1 c.68_69del.').variant.sampleSource.pl, /Krew/);
+  });
+  test('homozygota (gen spoza listy AR): rodzice jako nosiciele, bez „de novo”', () => {
+    const c = O('Homozygotyczna zmiana w genie SLC26A4 c.707T>C, homozygota.');
+    assert.doesNotMatch(c.integrityAndProvenance.uncertaintyNote.pl, /de novo/);
+    const father = c.pedigreeMembers.find((m) => m.id === 'II-1');
+    assert.doesNotMatch(father.condition.pl + father.clinicalRationale.pl, /de novo/);
+  });
+  test('płeć nieustalona → "U" (romb), nie domyślnie kobieta', () => {
+    const p = O('Gen BRCA1 c.68_69del, heterozygota.').pedigreeMembers.find((m) => m.proband);
+    assert.equal(p.sex, 'U');
+    assert.equal(O('Pacjentka, gen BRCA1 c.68_69del.').pedigreeMembers.find((m) => m.proband).sex, 'F');
+  });
+});

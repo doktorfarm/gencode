@@ -2,6 +2,14 @@
  * Corrected Textbook-Accurate Clinical Genetics Pedigree SVG Renderer (PTGC / Bennett / NSGC)
  * Spacious 1160x660 layout with zero label overlap, multi-line captions, and Exam B&W / Clinical Color toggle.
  */
+/** Shortens a label at a word boundary (no cut words like "Jedno z rodzic"). */
+function shortLabel(t, max) {
+  const s = String(t || '').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max + 1).replace(/\s+\S*$/, '');
+  return (cut.length >= 6 ? cut : s.slice(0, max)).replace(/[\s,;:—–-]+$/, '') + '…';
+}
+
 export function renderPedigreeSVG(
   container,
   caseData,
@@ -72,12 +80,12 @@ export function renderPedigreeSVG(
       if (m.proband) {
         return scenario === "somatic"
           ? { text: lang === "pl" ? "Somatyczna" : "Somatic", color: "#2E3552", bg: "#E6E4F2" }
-          : { text: lang === "pl" ? "Probant (+)" : "Proband (+)", color: "#ffffff", bg: "#dc2626" };
+          : { text: lang === "pl" ? "Wariant (+)" : "Variant (+)", color: "#ffffff", bg: "#dc2626" };
       }
       if (scenario === "somatic") {
         return { text: "0%", color: "#15803d", bg: "#dcfce7" };
       }
-      return info.risk ? { text: String(info.risk).slice(0, 14), color: "#9a3412", bg: "#ffedd5" } : null;
+      return info.risk ? { text: shortLabel(info.risk, 18), color: "#9a3412", bg: "#ffedd5" } : null;
     }
 
     if (m.id === "III-3") {
@@ -310,9 +318,12 @@ export function renderPedigreeSVG(
         : `<circle cx="${m.x}" cy="${m.y}" r="${R + 7}" fill="none" stroke="#0b111e" stroke-width="2.5" stroke-dasharray="4,3"/>`)
       : "";
 
+    // standard pedigree symbols: square = male, circle = female, diamond = sex not stated
     const shapeSvg = m.sex === "M"
       ? `<rect x="${m.x - R}" y="${m.y - R}" width="${R * 2}" height="${R * 2}" rx="2" fill="${pStyle.fill}" stroke="${pStyle.stroke}" stroke-width="2.4"/>`
-      : `<circle cx="${m.x}" cy="${m.y}" r="${R}" fill="${pStyle.fill}" stroke="${pStyle.stroke}" stroke-width="2.4"/>`;
+      : m.sex === "U"
+        ? `<polygon points="${m.x},${m.y - R - 4} ${m.x + R + 4},${m.y} ${m.x},${m.y + R + 4} ${m.x - R - 4},${m.y}" fill="${pStyle.fill}" stroke="${pStyle.stroke}" stroke-width="2.4"/>`
+        : `<circle cx="${m.x}" cy="${m.y}" r="${R}" fill="${pStyle.fill}" stroke="${pStyle.stroke}" stroke-width="2.4"/>`;
 
     const innerMark = m.phenotype === "unknown"
       ? `<text x="${m.x}" y="${m.y + 5}" text-anchor="middle" font-family="Inter, sans-serif" font-size="14" font-weight="700" fill="#3D4463">?</text>`
@@ -323,7 +334,7 @@ export function renderPedigreeSVG(
       : "";
 
     // Proband Arrow (pointing to bottom-left of Proband)
-    const probandLabel = lang === "pl" ? (m.sex === "M" ? "P (Probant)" : "P (Probantka)") : "P (Proband)";
+    const probandLabel = lang === "pl" ? (m.sex === "M" ? "P (Probant)" : m.sex === "U" ? "P (Probant/ka)" : "P (Probantka)") : "P (Proband)";
     const probandArrow = m.proband
       ? `<g class="proband-arrow">
           <line x1="${m.x - R - 34}" y1="${m.y + R + 28}" x2="${m.x - R - 6}" y2="${m.y + R + 6}" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/>
