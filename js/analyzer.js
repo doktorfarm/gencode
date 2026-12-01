@@ -50,11 +50,16 @@ export function ensureIntegrity(c) {
   const v = c.variant || {};
   const cls = pick(v.classification);
   if (empty(ip.observedFinding)) {
-    const what = [v.gene, v.transcript && !/band|prążek/i.test(v.transcript) ? v.transcript : '', v.hgvs_c, v.hgvs_p].map((x) => String(x || '').trim()).filter(Boolean);
+    // the AI fills fixed-name fields ("genomic_grch38") and tends to add a genome build the report never gave:
+    // assembly labels are dropped here — the live check states the build (given or inferred) separately
+    const noBuild = (x) => String(x || '').replace(/\s*[(\[]?\s*(GRCh3[78]|hg19|hg38)(,\s*wywnioskowane|,\s*inferred)?\s*[)\]]?/gi, '').trim();
+    const what = [v.gene, v.transcript && !/band|prążek/i.test(v.transcript) ? v.transcript : '', v.hgvs_c, v.hgvs_p].map(noBuild).filter(Boolean);
     const uniq = what.filter((x, i) => what.indexOf(x) === i);
     if (uniq.length) {
       const bits = [`Laboratorium opisuje: ${uniq.join(' ')}`];
-      if (v.genomic_grch38) bits.push(`położenie: ${v.genomic_grch38}`);
+      const pos = noBuild(v.genomic_grch38);
+      const digits = (x) => x.replace(/[^0-9]/g, '');
+      if (pos && !digits(uniq.join(' ')).includes(digits(pos))) bits.push(`położenie: ${pos}`);
       if (v.germlineLikelihood) bits.push(`zygotyczność/pochodzenie: ${v.germlineLikelihood}`);
       if (pick(v.sampleSource)) bits.push(`materiał: ${pick(v.sampleSource)}`);
       if (cls) bits.push(`klasyfikacja wg wyniku: ${cls}`);

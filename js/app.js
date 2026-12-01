@@ -11,7 +11,7 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode21';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode22';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
@@ -1220,6 +1220,7 @@ class ClinicalGeneticsWorkspace {
 
     // Populate Level 1 Scientific Integrity & Uncertainty Separation Grid
     // (cases written by the AI before this grid was filled in: build it from the report's own fields)
+    if (/^Laboratorium opisuje:.*\(GRCh3[78]/.test(c.integrityAndProvenance?.observedFinding?.pl || '')) c.integrityAndProvenance.observedFinding = null;
     ensureIntegrity(c);
     const ip = c.integrityAndProvenance || {};
     const obsEl = document.getElementById('int-observed-text');
