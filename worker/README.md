@@ -62,6 +62,16 @@ https://gencode-omim.krzysztofgolacki.workers.dev/health
 Powinno pokazać np. `{"omim":true,"ncbi":true,"review":true,"allowed":false}` — `true` przy każdym dodanym kluczu
 (`allowed` dotyczy strony, z której pytasz; otwarte bezpośrednio w przeglądarce będzie `false`, to normalne).
 
+**Recenzja wymaga kodu dostępu** (tego samego, co analiza AI; aplikacja wysyła kod zapisany po udanej analizie AI).
+Worker sprawdza kod na jeden z dwóch sposobów — wybierz jeden:
+- **(polecane) Service binding**: *gencode-omim → Settings → Bindings → Add → Service binding*, nazwa **`GENCODE_AI`**,
+  usługa **`gencode-ai`**. Kody nie są kopiowane — sprawdza je worker `gencode-ai`.
+- albo sekret **`ACCESS_CODES`** z tymi samymi kodami co w `gencode-ai` (po przecinku).
+
+Bez żadnego z nich recenzja zwraca błąd „sprawdzanie kodu nieskonfigurowane” (celowo: płatna funkcja nie działa bez kodu).
+Opcjonalny **dzienny limit recenzji**: *Bindings → KV namespace* o nazwie **`USAGE`** (może być ten sam co w `gencode-ai`)
+i zmienna `REVIEW_DAILY_LIMIT` (domyślnie 20). Recenzje z pamięci (bez opłaty) się nie liczą.
+
 Recenzja uruchamia się **tylko przyciskiem** **„🔍 Panel recenzentów: Claude Opus 5.5”** w karcie „Podsumowanie dowodów”
 (trzy role: genetyk kliniczny, diagnosta laboratoryjny, komunikacja z pacjentem). Poziom myślenia można zmienić zmienną
 `REVIEW_EFFORT` (zwykła zmienna, nie sekret): `low` | `medium` | `high`.

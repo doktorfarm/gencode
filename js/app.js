@@ -11,14 +11,14 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode22';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode24';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=6';
+import { installRoles } from './roles.js?v=7';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=22';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
-import { requestReview, reviewAvailable } from './review.js?v=10';
-import { redactImage } from './image-redact.js?v=3';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=23';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
+import { requestReview, reviewAvailable } from './review.js?v=11';
+import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 const SESSION_STORAGE_KEY = 'gencode_session_v1';
@@ -774,7 +774,10 @@ class ClinicalGeneticsWorkspace {
     const codeInput = document.getElementById('ai-code-input');
     const runBtnLabel = document.getElementById('btn-run-case-label');
 
-    const rawText = textarea?.value?.trim() || '';
+    // pasted text gets the same personal-data removal as an uploaded file, before it is stored or sent anywhere
+    const red = redactPersonalData(textarea?.value?.trim() || '');
+    const rawText = red.text;
+    if (red.removed && textarea) textarea.value = rawText;
     const accessCode = aiProxyEnabled() ? (codeInput?.value?.trim() || '') : '';
 
     const errEl = document.getElementById('gc-case-error');
@@ -1056,6 +1059,13 @@ class ClinicalGeneticsWorkspace {
     this.activeTableFilter = 'all';
     document.querySelectorAll('.filter-pill').forEach((p) => p.classList.toggle('active', p.getAttribute('data-filter') === 'all'));
     this.activeCase = caseData;
+    // An uploaded result says nothing about which parent passed the variant on: open the family view on
+    // "not yet tested" (both parents to be tested). Scenario A/B buttons still switch it. Demo cases keep A.
+    const isDemo = Boolean(CASES_DATA[caseData.id]);
+    if (!isDemo) this.simScenario = 'pending';
+    else if (this.simScenario === 'pending') this.simScenario = 'germline_paternal';
+    document.getElementById('sim-btn-germline')?.classList.toggle('active', this.simScenario === 'germline_paternal');
+    document.getElementById('sim-btn-somatic')?.classList.toggle('active', this.simScenario === 'somatic');
     try {
       if (caseData.id) {
         sessionStorage.setItem(ACTIVE_CASE_STORAGE_KEY, caseData.id);
@@ -1336,7 +1346,10 @@ class ClinicalGeneticsWorkspace {
       phenoEl.textContent = member.condition?.[this.lang] || '';
     }
     if (genoEl) {
-      genoEl.textContent = scenarioObj.risk || '—';
+      const rk = String(scenarioObj.risk || '').trim();
+      genoEl.textContent = member.proband && /^\d{1,3}\s?%$/.test(rk)
+        ? (this.lang === 'pl' ? `Nosiciel wariantu (z wyniku)${this.activeCase.variant?.germlineLikelihood ? ` — ${this.activeCase.variant.germlineLikelihood}` : ''}` : 'Carries the variant (per report)')
+        : rk || '—';
     }
     if (recEl) {
       recEl.textContent =
@@ -1403,6 +1416,11 @@ class ClinicalGeneticsWorkspace {
     const cvUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(cv.url || '') ? cv.url : '';
     const cvId = cv.variationId && cv.variationId !== '—' ? (cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${esc(cv.variationId)}</a>` : esc(cv.variationId)) : '';
     const stars = (String(cv.stars || '').match(/★+/) || [''])[0];
+    // CNV: overlapping ClinVar entries are other people's results — distribution, no bold class, no stars
+    if (checked && live.kind === 'cnv') {
+      const [main, note] = String(cv.significance || '—').split(' — ');
+      row('ClinVar', `${esc(main)}${note ? `<div class="gc-ev-muted">${esc(note)}</div>` : ''}`, 'db');
+    } else
     row('ClinVar', checked ? `<b>${esc(String(cv.significance || '—').split(' — ')[0])}</b> ${stars ? `<span class="gc-ev-stars">${stars}</span>` : ''} ${cvId}` : `<span class="gc-ev-muted">${esc(cv.significance || (pl ? 'nie sprawdzono' : 'not checked'))}</span>`, checked && cvId ? 'db' : checked ? 'db' : 'none');
 
     // further variants (each checked on its own)
@@ -1508,7 +1526,13 @@ class ClinicalGeneticsWorkspace {
         <div class="gc-ev-muted">${pl ? 'Recenzja AI porównuje raport z danymi z baz; nie zastępuje oceny lekarza.' : 'AI review against database facts; not a clinical opinion.'}</div>
       </div>`;
     } else if (rv && rv.error) {
-      reviewHtml = `<div class="gc-rev"><span class="gc-ev-warn">${pl ? 'Recenzja nie powiodła się' : 'Review failed'} (${esc(rv.error)}).</span></div>`;
+      const RE = {
+        no_code: pl ? 'recenzja wymaga kodu dostępu AI — wpisz go w oknie „Dodaj wynik badania” i wykonaj analizę AI' : 'the review needs the AI access code',
+        bad_code: pl ? 'nieprawidłowy kod dostępu' : 'invalid access code',
+        review_limit: pl ? 'dzienny limit recenzji wykorzystany — spróbuj jutro' : 'daily review limit reached',
+        code_check_not_configured: pl ? 'worker recenzji nie ma skonfigurowanego sprawdzania kodu (instrukcja: worker/README.md)' : 'review worker: code check not configured'
+      };
+      reviewHtml = `<div class="gc-rev"><span class="gc-ev-warn">${pl ? 'Recenzja nie powiodła się' : 'Review failed'}: ${esc(RE[rv.error] || rv.error)}.</span></div>`;
     }
     const canReview = this._reviewOK === true && !CASES_DATA[c.id];
 

@@ -115,9 +115,14 @@ export async function readCaseFile(file, onProgress) {
  */
 export function redactPersonalData(text) {
   const LABEL =
-    /^(\s*(?:imi\s?[eę]\s*(?:i\s*nazwisko)?|nazwisko|(?:pacjent(?:ka)?|osoba\s+badana)(?=\s*:)|pesel|adres(?:\s+zamieszkania)?|data\s+urodzenia|ur\.|tel(?:efon)?\.?|e-?mail|kontakt|nr\s+(?:karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(?:karty|historii)|lekarz\s+zlecaj[aą]cy)\s*[:\-–]\s*)(.+)$/gim;
+    /^(\s*(?:imi\s?[eę]\s*(?:i\s*nazwisko)?|nazwisko(?:\s*i\s*imi\s?[eę])?|(?:pacjent(?:ka)?|osoba\s+badana)(?=\s*:)|pesel|adres(?:\s+zamieszkania)?|data\s+(?:urodzenia|ur\.?)|ur\.|tel(?:efon)?\.?|e-?mail|kontakt|nr\s+(?:karty|historii|dokumentu|ubezpieczenia|identyfikacyjny)|numer\s+(?:karty|historii)|lekarz\s+zlecaj[aą]cy)\s*[:\-–]\s*)(.+)$/gim;
   let removed = 0;
   let out = String(text || '').replace(LABEL, (m, label) => {
+    removed++;
+    return `${label}[usunięto]`;
+  });
+  // phone numbers after "tel." / "telefon" even without a colon: "tel. 600 100 200", "telefon +48 600-100-200"
+  out = out.replace(/\b(tel(?:efon)?\.?\s*)(\+?\d[\d\s\-()]{7,}\d)/gi, (m, label) => {
     removed++;
     return `${label}[usunięto]`;
   });

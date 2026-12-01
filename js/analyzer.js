@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=1';
+import { AI_PROXY_URL } from './ai-config.js?v=2';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
@@ -297,6 +297,21 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   const hgvsPMatch = input.match(/p\.(\([A-Za-z0-9_*]+\)|[A-Za-z0-9_*]+)/i);
   // "fragment" removed: MLPA/CNV reports say "delecja fragmentu genu" for germline findings
   const isSomaticMentioned = /\bguz|somatycz|\btumou?r|FFPE|tkank\w* nowotwor|tissue/i.test(input);
+  // sample material only when the report names it — never assumed
+  const sample = /\bEDTA\b|krew|krwi|\bblood\b|leukocyt/i.test(input) ? 'blood'
+    : /osocz|\bplasma\b|cfDNA|ctDNA/i.test(input) ? 'plasma'
+    : /ślin|\bsaliva\b/i.test(input) ? 'saliva'
+    : /wymaz|\bswab\b/i.test(input) ? 'swab'
+    : /kosmówk|płyn\w* owodniow|amniocyt|\bCVS\b|chorionic|amniotic/i.test(input) ? 'prenatal'
+    : null;
+  const SAMPLE_TXT = {
+    blood: { pl: 'Krew obwodowa (wg wyniku)', en: 'Peripheral blood (per report)', id: 'SMP-KREW' },
+    plasma: { pl: 'Osocze / cfDNA (wg wyniku)', en: 'Plasma / cfDNA (per report)', id: 'SMP-OSOCZE' },
+    saliva: { pl: 'Ślina (wg wyniku)', en: 'Saliva (per report)', id: 'SMP-ŚLINA' },
+    swab: { pl: 'Wymaz (wg wyniku)', en: 'Swab (per report)', id: 'SMP-WYMAZ' },
+    prenatal: { pl: 'Materiał prenatalny (wg wyniku)', en: 'Prenatal sample (per report)', id: 'SMP-PRENAT' },
+    none: { pl: 'Materiał: nie podano w wyniku', en: 'Sample: not stated in the report', id: 'materiał nie podany' }
+  }[sample || 'none'];
   const cnvMatch = input.match(/(?<![\p{L}])((?:homo|hetero|hemi)zygot\p{L}*\s+)?(delecj\p{L}*|duplikacj\p{L}*|deletion|duplication|CNV)(?![\p{L}])/iu);
   const exonMatch = input.match(/(?:ekson\p{L}*|exons?)\s+(\d+)\s*(?:[-–]|do|to)\s*(\d+)/iu);
   const coordMatch = input.match(/chr\.?\s*(\d{1,2}|X|Y)\s*:\s*([\d\s.,]+?)\s*[–-]\s*([\d\s.,]+\d)/i);
@@ -308,8 +323,8 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   const probandSex = /\b(pacjentk|kobiet|dziewczyn|córk|probantk|patient is female|woman|girl)/i.test(input)
     ? "F"
     : /\b(pacjent\b|pacjenta\b|pacjentem\b|mężczyzn|chłop|syn\b|probant\b|male\b|man\b|boy\b)/i.test(input) ? "M" : "F";
-  const isRecessive = /recesyw|CFTR|mukowiscydoz|SMN1|SMA|fenyloketonuri|PAH|GJB2|HBB/i.test(input);
-  const isXLinked = /DMD|Duchenne|FMR1|łamliwego X|hemofili|sprzężon/i.test(input);
+  const isRecessive = /recesyw|\bCFTR\b|mukowiscydoz|\bSMN1\b|\bSMA\b|rdzeniowy zanik mięśni|fenyloketonuri|\bPAH\b|\bGJB2\b|\bHBB\b/.test(input) || /recesyw|mukowiscydoz|fenyloketonuri/i.test(input);
+  const isXLinked = /\bDMD\b|\bFMR1\b|\bMECP2\b|\bF8\b|\bF9\b/.test(input) || /Duchenne|łamliwego X|hemofili|sprzężon|zespół Retta|Rett syndrome/i.test(input);
   const isCytogenetic = Boolean(karyotypeMatch) || /kariotyp|poronień|poronienia|aberracj|chromosom/i.test(input);
 
   // Collect ALL genes in order of appearance (fixed list + "gen(u/ie/y/ów) XYZ" + "XYZ:c." + lists after "geny")
@@ -427,8 +442,8 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         en: `Identified change ${gene} ${hgvs_c} ${hgvs_p}. Inheritance model: ${inheritanceEn}.`
       },
       sampleSource: {
-        pl: isSomaticMentioned ? "Materiał tkankowy z guza (wymaga weryfikacji z krwi)" : "Krew obwodowa (leukocyty)",
-        en: isSomaticMentioned ? "Tumor tissue sample (requires blood verification)" : "Peripheral blood leukocytes"
+        pl: isSomaticMentioned ? "Materiał tkankowy z guza (wymaga weryfikacji z krwi)" : SAMPLE_TXT.pl,
+        en: isSomaticMentioned ? "Tumor tissue sample (requires blood verification)" : SAMPLE_TXT.en
       },
       germlineLikelihood: zygosity || (isSomaticMentioned ? "nieustalona (materiał z guza)" : "nieustalona")
     },
@@ -454,7 +469,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
     },
     dashboardTelemetry: {
       caseCode: "GC-2026-CST",
-      sampleId: isSomaticMentioned ? "SMP-FFPE (Guz)" : "SMP-EDTA (Krew)",
+      sampleId: isSomaticMentioned ? "SMP-FFPE (Guz)" : SAMPLE_TXT.id,
       qcStatus: { pl: "Analiza offline • niezweryfikowana", en: "Offline analysis • unverified" },
       card1: {
         title: { pl: "Gen / Locus", en: "Gene / Locus" },
@@ -471,8 +486,8 @@ export function analyzeOfflineGeneralGenetics({ text }) {
       card3: {
         title: { pl: "Status Próbki", en: "Sample Origin" },
         sub: {
-          pl: isSomaticMentioned ? "Guz FFPE vs. Krew EDTA" : "Krew obwodowa (EDTA)",
-          en: isSomaticMentioned ? "FFPE Tumor vs. EDTA Blood" : "Peripheral Blood (EDTA)"
+          pl: isSomaticMentioned ? "Guz FFPE vs. Krew EDTA" : SAMPLE_TXT.pl,
+          en: isSomaticMentioned ? "FFPE Tumor vs. EDTA Blood" : SAMPLE_TXT.en
         },
         badgeVal: zygosity ? (/homo/i.test(zygosity) ? "homozygota" : /hetero|złożon|compound/i.test(zygosity) ? "heterozygota" : /hemi/i.test(zygosity) ? "hemizygota" : zygosity.slice(0, 14)) : "—",
         badgeUnit: zygosity ? "z opisu" : "nieustalone"
@@ -651,14 +666,14 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         name: { pl: "Probant (Osoba badana ↗)", en: "Proband (Index Patient ↗)" },
         sex: probandSex, age: { pl: "Probant ↗", en: "Proband ↗" }, subLabel: { pl: `${gene} ${hgvs_c}`, en: `${gene} ${hgvs_c}` },
         deceased: false, proband: true, phenotype: "affected",
-        condition: { pl: `Rozpoznanie kliniczno-molekularne: ${gene} ${hgvs_c} ${hgvs_p}`, en: `Clinical & molecular finding: ${gene} ${hgvs_c} ${hgvs_p}` },
+        condition: { pl: `Wynik molekularny (nie rozpoznanie): ${gene} ${hgvs_c} ${hgvs_p}`, en: `Molecular finding (not a diagnosis): ${gene} ${hgvs_c} ${hgvs_p}` },
         x: 580, y: 410, priority: "step1",
         testMethod: { pl: isSomaticMentioned ? `KROK 1: Weryfikacja ${gene} ${hgvs_c} z krwi obwodowej` : `Potwierdzony wynik molekularny ${gene} — opieka specjalistyczna`, en: isSomaticMentioned ? `STEP 1: Peripheral blood verification of ${gene} ${hgvs_c}` : `Confirmed molecular finding in ${gene} — specialist management` },
         clinicalRationale: { pl: "Osoba wyjściowa w rodzinie (probant), od której rozpoczyna się diagnostykę kaskadową.", en: "Index case in the family from whom cascade testing is initiated." },
         riskByScenario: {
           pending: { risk: "Probant (KROK 1)", actionPl: isSomaticMentioned ? "Weryfikacja wariantu z krwi obwodowej" : "Wielospecjalistyczny nadzór kliniczny i poradnictwo genetyczne", actionEn: isSomaticMentioned ? "Verify variant in peripheral blood" : "Multidisciplinary clinical surveillance & genetic counseling" },
-          germline_paternal: { risk: "100%", actionPl: "Nadzór specjalistyczny i diagnostyka kaskadowa rodziny", actionEn: "Specialist surveillance & family cascade testing" },
-          germline_maternal: { risk: "100%", actionPl: "Nadzór specjalistyczny i diagnostyka kaskadowa rodziny", actionEn: "Specialist surveillance & family cascade testing" },
+          germline_paternal: { risk: "Nosiciel wariantu (z wyniku)", actionPl: "Nadzór specjalistyczny i diagnostyka kaskadowa rodziny", actionEn: "Specialist surveillance & family cascade testing" },
+          germline_maternal: { risk: "Nosiciel wariantu (z wyniku)", actionPl: "Nadzór specjalistyczny i diagnostyka kaskadowa rodziny", actionEn: "Specialist surveillance & family cascade testing" },
           somatic: { risk: "0% germinalnie", actionPl: "Zmiana wyłącznie somatyczna — rodzina nie wymaga badań", actionEn: "Somatic-only change — family testing not needed" }
         }
       }

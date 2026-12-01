@@ -1149,9 +1149,15 @@ function applyInheritance(c, live) {
     const k = distinct[0];
     const d = INH[k];
     const mims = [...new Set(classes.map((x) => `#${x.mim}`))].join(', ');
-    c.inheritanceMode = { pl: `${d.pl} — wg OMIM ${mims}`, en: `${d.en} — per OMIM ${mims}` };
+    // one heterozygous variant in a gene whose diseases are all AR: the person is a carrier, not affected
+    const zygC = String(c.variant?.germlineLikelihood || '').toLowerCase();
+    const arCarrier = k === 'AR' && /hetero/.test(zygC) && !/złożon|compound|homo/.test(zygC) && !c.compoundHet;
+    c.inheritanceMode = arCarrier
+      ? { pl: `${d.pl} — wg OMIM ${mims}; u heterozygoty: nosicielstwo.`, en: `${d.en} — per OMIM ${mims}; heterozygous: carrier.` }
+      : { pl: `${d.pl} — wg OMIM ${mims}`, en: `${d.en} — per OMIM ${mims}` };
     c.inheritanceClass = k;
     c.inheritanceSource = 'omim';
+    c.carrierOnly = arCarrier;
     if (prior && prior !== k && c.analysisSource === 'ai') c.inheritanceConflict = { ai: prior, omim: k };
 
   } else if (distinct.length >= 1) {
@@ -1338,11 +1344,16 @@ export function applyLiveData(c, live) {
 
     const rows = live.clinvar?.rows || [];
     const best = rows[0];
+    // overlapping CNVs are other people's results: show how they are classified, never one of them as "the" class
+    const isP = (r) => /pathogenic/i.test(r.classification) && !/benign|uncertain|conflict/i.test(r.classification);
+    const isB = (r) => /benign/i.test(r.classification) && !/pathogenic/i.test(r.classification);
+    const nP = rows.filter(isP).length, nB = rows.filter(isB).length, nU = rows.length - nP - nB;
+    const dist = rows.length ? `${nP} P/LP, ${nU} VUS/sprzeczne, ${nB} B/LB` : '';
     c.scienceAnalysis.clinvar = live.clinvar
       ? {
           variationId: best ? best.accession : '—',
           significance: best
-            ? `${live.clinvar.count} nakładających się CNV w ClinVar; najbliższy: ${best.classification} (wzajemne pokrycie ${Math.round(best.overlap * 100)}%)`
+            ? `${live.clinvar.count} nakładających się CNV w ClinVar; wśród ${rows.length} najbliższych: ${dist} (najbliższy ${best.accession}: ${best.classification}, wzajemne pokrycie ${Math.round(best.overlap * 100)}%) — to wpisy innych osób, nie klasyfikacja tego wyniku`
             : `brak nakładających się CNV tego typu w ClinVar`,
           stars: best && best.stars ? '★'.repeat(best.stars) : ''
         }
@@ -1360,8 +1371,8 @@ export function applyLiveData(c, live) {
     c.dashboardTelemetry.card2 = {
       title: both('ClinVar CNV (na żywo)', 'ClinVar CNV (live)'),
       sub: `${live.clinvar?.count ?? '—'} nakładających się`,
-      badgeVal: best ? best.classification.split(/[/;,]/)[0].trim().slice(0, 18) : '—',
-      badgeUnit: best ? `${Math.round(best.overlap * 100)}%` : ' '
+      badgeVal: rows.length ? `${nP} P · ${nB} B` : '—',
+      badgeUnit: rows.length ? `z ${rows.length}` : ' '
     };
   }
 

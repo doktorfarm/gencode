@@ -168,8 +168,37 @@ async function runReview(env, ctx, payload, role) {
   return { status: 200, body: out };
 }
 
+/**
+ * The review is paid per use, so it needs the same access code as the AI analysis.
+ * Checked against (1) secret ACCESS_CODES on this worker, or (2) the gencode-ai worker through a
+ * service binding named GENCODE_AI (Settings → Bindings → Service binding) — then no codes are copied.
+ */
+async function codeAllowed(code, env) {
+  if (!code || code.length > 200) return false;
+  if (env.ACCESS_CODES) return env.ACCESS_CODES.split(',').map((s) => s.trim()).filter(Boolean).includes(code);
+  if (env.GENCODE_AI) {
+    try {
+      const r = await env.GENCODE_AI.fetch('https://gencode-ai/status', { method: 'POST', headers: { Origin: DEFAULT_ORIGINS[0], 'X-Access-Code': code } });
+      return r.status === 200;
+    } catch (e) { return false; }
+  }
+  return null; // not configured
+}
+
 async function handleReview(request, env, ctx) {
   if (!env.ANTHROPIC_API_KEY) return { status: 503, body: { error: 'review_not_configured' } };
+  const ok = await codeAllowed((request.headers.get('x-access-code') || '').trim(), env);
+  if (ok === null) return { status: 503, body: { error: 'code_check_not_configured' } };
+  if (!ok) return { status: 401, body: { error: 'bad_code' } };
+  // optional daily cap on paid reviews (KV namespace bound as USAGE; REVIEW_DAILY_LIMIT, default 20)
+  let counted = null;
+  if (env.USAGE) {
+    const key = `review:${new Date().toISOString().slice(0, 10)}`;
+    const used = parseInt(await env.USAGE.get(key), 10) || 0;
+    const limit = parseInt(env.REVIEW_DAILY_LIMIT, 10) || 20;
+    if (used >= limit) return { status: 429, body: { error: 'review_limit', limit } };
+    counted = { key, used };
+  }
   const raw = await request.text();
   if (raw.length > REVIEW_MAX_BYTES) return { status: 413, body: { error: 'too_large' } };
   let input;
@@ -184,9 +213,12 @@ async function handleReview(request, env, ctx) {
   if (Array.isArray(input.roles) && input.roles.length) {
     const roles = [...new Set(input.roles.filter((r) => REVIEW_ROLES[r]))].slice(0, 3);
     const results = await Promise.all(roles.map((role) => runReview(env, ctx, payload, role).then((o) => ({ role, name: REVIEW_ROLES[role].name, ...(o.status === 200 ? o.body : { error: o.body.error || 'failed', status: o.body.status, message: o.body.message || '' }) }))));
+    if (counted && results.some((x) => !x.error && !x.cached)) await env.USAGE.put(counted.key, String(counted.used + 1), { expirationTtl: 172800 });
     return { status: 200, body: { panel: results, model: REVIEW_MODEL } };
   }
-  return runReview(env, ctx, payload, null);
+  const single = await runReview(env, ctx, payload, null);
+  if (counted && single.status === 200 && !single.body.cached) await env.USAGE.put(counted.key, String(counted.used + 1), { expirationTtl: 172800 });
+  return single;
 }
 
 function allowedOrigins(env) {
@@ -290,7 +322,7 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: okOrigin ? 204 : 403,
-        headers: okOrigin ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400', vary: 'Origin' } : {}
+        headers: okOrigin ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-access-code', 'access-control-max-age': '86400', vary: 'Origin' } : {}
       });
     }
     if (request.method === 'POST' && url.pathname === '/review') {

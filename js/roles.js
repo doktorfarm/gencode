@@ -102,10 +102,19 @@ function patientSubset(c) {
 }
 
 /* ---------------- storage ---------------- */
+// cases hold health data in this browser only: each is removed automatically after this many days
+const KEEP_DAYS = 30;
+const caseAgeOk = (c) => {
+  const t = Number(String(c?.id || '').match(/^custom_(\d{12,})$/)?.[1]);
+  return !t || Date.now() - t < KEEP_DAYS * 864e5;
+};
 const readMyCases = () => {
   try {
-    const list = JSON.parse(localStorage.getItem(MY_CASES_KEY)) || [];
-    return Array.isArray(list) ? list.map(sanitizeUntrustedCase) : [];
+    const raw = JSON.parse(localStorage.getItem(MY_CASES_KEY)) || [];
+    if (!Array.isArray(raw)) return [];
+    const kept = raw.filter(caseAgeOk);
+    if (kept.length !== raw.length) localStorage.setItem(MY_CASES_KEY, JSON.stringify(kept));
+    return kept.map(sanitizeUntrustedCase);
   } catch (e) {
     return [];
   }

@@ -1,0 +1,262 @@
+// Testy js/live-lookup.js: parseCoords, parseTarget, applyInheritance (przez applyLiveData), scenariusze, złożona heterozygota.
+// Funkcje prywatne ładowane przez loadPrivate (kod aplikacji bez zmian). Odpowiedzi baz — wyłącznie fikcyjne obiekty `live`.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { ROOT, loadPrivate, fetchLog } from './helpers/harness.mjs';
+
+const L = await loadPrivate('live-lookup.js', ['parseTarget', 'parseCoords', 'inhClass', 'scenarioOf']);
+const { applyLiveData, liveLookup } = L;
+const { analyzeOfflineGeneralGenetics } = await import(`${ROOT}/js/analyzer.js`);
+
+/* ---------- fikcyjne dane ---------- */
+const offline = (text) => Object.assign(analyzeOfflineGeneralGenetics({ text }), { analysisSource: 'offline' });
+const small = (gene, hgvsc, chr, conds, extra = {}) => ({
+  kind: 'small', checkedAt: '2026-12-01 10:00', query: `${gene}:${hgvsc}`,
+  vep: { gene, transcript: 'NM_TEST.1', hgvsc: `NM_TEST.1:${hgvsc}`, hgvsp: '', vcf: `${chr}-1000-A-G`, assembly: 'GRCh38', consequence: 'missense_variant', impact: 'MODERATE' },
+  clinvar: conds ? { accession: 'VCV000000001', classification: 'Pathogenic', conditions: conds, stars: 2, reviewStatus: 'criteria provided', url: 'https://www.ncbi.nlm.nih.gov/clinvar/variation/1/' } : null,
+  gnomad: { found: false, id: `${chr}-1000-A-G` },
+  ...extra
+});
+const omim = (gene, ph) => [{ gene, geneMim: '100000', phenotypes: ph.map(([mim, name, inh]) => ({ mim, name, inheritance: inh ? { en: inh, pl: inh } : null })) }];
+const CF = [['219700', 'Cystic fibrosis', 'Autosomal recessive'], ['211400', 'Sweat chloride elevation without CF', null]];
+const cfCompound = () => {
+  const l = small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', CF) });
+  l.others = [small('CFTR', 'c.350G>A', '7', ['Cystic fibrosis'])];
+  return l;
+};
+const proband = (c) => c.pedigreeMembers.find((m) => m.proband);
+const riskCardText = (c) => (c.q2Analysis.cards.find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || '')).points.pl || []).join(' ');
+
+describe('parseCoords — koordynaty CNV', () => {
+  const pc = L.parseCoords;
+  test('ISCN arr[GRCh37] … x1 (z przecinkami)', () => assert.deepEqual(pc('arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1'), { chr: '22', start: 18900000, end: 21500000, copies: 1, asm: 'GRCh37' }));
+  test('ISCN arr[hg19] … x3 → GRCh37, kopie 3', () => assert.equal(pc('arr[hg19] 22q11.21(18900000_21500000)x3').copies, 3));
+  test('ISCN chrX x0', () => assert.deepEqual(pc('arr[GRCh38] Xp21.1(31000000-31500000)x0'), { chr: 'X', start: 31000000, end: 31500000, copies: 0, asm: 'GRCh38' }));
+  test('NC_000023 → chrX', () => assert.deepEqual(pc('NC_000023.11:g.31000000_31100000del'), { chr: 'X', start: 31000000, end: 31100000 }));
+  test('chr7:g.start_end', () => assert.deepEqual(pc('chr7:g.5970000_6010000del'), { chr: '7', start: 5970000, end: 6010000 }));
+  test('spacje i półpauza jako separatory tysięcy/zakresu', () => assert.deepEqual(pc('chr12:21 007 962 – 21 392 730'), { chr: '12', start: 21007962, end: 21392730 }));
+  test('kropki jako separatory tysięcy', () => assert.deepEqual(pc('chr22:18.900.000-21.500.000'), { chr: '22', start: 18900000, end: 21500000 }));
+  test('goły zapis 7:start-end', () => assert.deepEqual(pc('Region 7:5970000-6010000'), { chr: '7', start: 5970000, end: 6010000 }));
+  test('zakres < 1000 pz nie jest CNV (mała delecja / zakres c.)', () => {
+    assert.equal(pc('NC_000007.14:g.117559590_117559592del'), null);
+    assert.equal(pc('chr7:117559590-117559592'), null);
+    assert.equal(pc('chr1:1000-1500'), null);
+    assert.equal(pc('c.100_200del'), null);
+  });
+  test('tekst bez koordynat → null', () => assert.equal(pc('delecja eksonów 3-5 genu PMS2'), null));
+});
+
+describe('parseTarget — co sprawdzić w bazach', () => {
+  const pt = L.parseTarget;
+  test('CFTR: dwa warianty, gen i transkrypt dziedziczone przez drugi wariant, normalizacja delCTT → del', () => {
+    const t = pt({ variant: { gene: 'CFTR', hgvs_c: 'c.1521_1523del' }, rawText: { pl: 'CFTR NM_000492.4: c.1521_1523delCTT p.(Phe508del) oraz c.350G>A p.(Arg117His) w trans' } });
+    assert.equal(t.gene, 'CFTR');
+    assert.equal(t.nm, 'NM_000492.4');
+    assert.deepEqual(t.variants.map((v) => [v.hgvsC, v.gene, v.labP]), [['c.1521_1523del', 'CFTR', 'p.(Phe508del)'], ['c.350G>A', 'CFTR', 'p.(Arg117His)']]);
+    assert.equal(t.cnv, null);
+  });
+  test('panel: gen z wcześniejszego zdania NIE jest przypisany do wariantu', () => {
+    const t = pt({ variant: { gene: 'BRCA1 / BRCA2 / PALB2' }, rawText: { pl: 'Panel: BRCA1, BRCA2, PALB2. Wynik: c.5266dupC p.(Gln1756ProfsTer74).' } });
+    assert.deepEqual(t.genes, ['BRCA1', 'BRCA2', 'PALB2']);
+    assert.equal(t.gene, '');
+    assert.equal(t.hgvsC, 'c.5266dup');
+    assert.equal(t.variants[0].labP, 'p.(Gln1756ProfsTer74)');
+  });
+  test('dwa geny, każdy z własnym wariantem', () => {
+    const t = pt({ variant: { gene: 'MLH1 / MSH2' }, rawText: { pl: 'MLH1 c.350C>T; MSH2 c.942+3A>T' } });
+    assert.deepEqual(t.variants.map((v) => [v.gene, v.hgvsC]), [['MLH1', 'c.350C>T'], ['MSH2', 'c.942+3A>T']]);
+  });
+  test('wariant intronowy / 5′UTR / delG', () => {
+    assert.equal(pt({ variant: { gene: 'DMD', hgvs_c: 'c.31+1G>A' }, rawText: { pl: 'gen DMD: c.31+1G>A hemizygota' } }).hgvsC, 'c.31+1G>A');
+    assert.equal(pt({ variant: { gene: 'TTN' }, rawText: { pl: 'TTN c.-23A>G' } }).hgvsC, 'c.-23A>G');
+    assert.equal(pt({ variant: { gene: 'GJB2' }, rawText: { pl: 'GJB2 c.35delG homozygota' } }).hgvsC, 'c.35del');
+  });
+  test('maks. 4 warianty z jednego opisu', () => {
+    assert.equal(pt({ variant: { gene: 'CFTR' }, rawText: { pl: 'CFTR c.1521_1523delCTT i c.350G>A i c.3909C>G i c.1624G>T i c.2051_2052delinsG' } }).variants.length, 4);
+  });
+  test('genom referencyjny tylko z tekstu laboratorium', () => {
+    assert.equal(pt({ variant: { gene: 'NF1' }, rawText: { pl: 'NF1 c.3525_3526delAG (GRCh37)' } }).asmHint, 'GRCh37');
+    assert.equal(pt({ variant: { gene: 'NF1', genomic_grch38: 'chr17-1-A-G (GRCh37)' }, rawText: { pl: 'NF1 c.3525_3526del' } }).asmHint, null);
+  });
+  test('placeholdery „Gen / Locus” i „Kariotyp” nie są genami', () => {
+    assert.deepEqual(pt({ variant: { gene: 'Gen / Locus' }, rawText: { pl: '' } }).genes, []);
+    assert.deepEqual(pt({ variant: { gene: 'Kariotyp' }, rawText: { pl: '' } }).genes, []);
+  });
+  test('CNV z ISCN → cnv z isDup wg liczby kopii', () => {
+    const t = pt({ variant: { gene: 'Gen / Locus' }, rawText: { pl: 'arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1' } });
+    assert.deepEqual(t.cnv, { chr: '22', start: 18900000, end: 21500000, isDup: false });
+    assert.equal(t.asmHint, 'GRCh37');
+    assert.equal(pt({ variant: {}, rawText: { pl: 'arr[GRCh38] 22q11.21(18900000-21500000)x3' } }).cnv.isDup, true);
+  });
+  test('CNV opisana słownie bez koordynat → cnvWords', () => {
+    const t = pt({ variant: { gene: 'PMS2' }, rawText: { pl: 'delecja eksonów 3-5 genu PMS2' } });
+    assert.equal(t.cnv, null);
+    assert.equal(t.cnvWords, true);
+    assert.equal(t.hgvsC, undefined);
+  });
+  test('„GEN NM_…: c.” w opisie z kilkoma genami powinno przypisać gen do wariantu', { todo: 'live-lookup.js:148 — „: ” po transkrypcie traktowane jak koniec zdania → gene "" (dalej ratuje to tylko NM_)' }, () => {
+    const t = pt({ variant: { gene: 'BRCA1 / BRCA2' }, rawText: { pl: 'Analizowano BRCA1 i BRCA2. Wynik: BRCA2 NM_000059.4: c.5946del p.(Ser1982ArgfsTer22)' } });
+    assert.equal(t.gene, 'BRCA2');
+  });
+  test('„GEN: c.” (bez transkryptu) w opisie z kilkoma genami powinno przypisać gen', { todo: 'live-lookup.js:148 — jak wyżej; bez NM_ aplikacja zgaduje gen kolejnymi zapytaniami do ClinVar' }, () => {
+    const t = pt({ variant: { gene: 'BRCA1 / BRCA2' }, rawText: { pl: 'Analizowano geny BRCA1 i BRCA2. Wynik: BRCA2: c.5946del' } });
+    assert.equal(t.gene, 'BRCA2');
+  });
+});
+
+describe('inhClass — tekst OMIM → klasa', () => {
+  for (const [t, k] of [['Autosomal recessive', 'AR'], ['Autosomal dominant', 'AD'], ['Semidominant', 'AD'], ['X-linked recessive', 'XLR'], ['X-linked dominant', 'XLD'], ['X-linked', 'XLR'], ['Digenic recessive', 'DIGENIC'], ['Mitochondrial', 'MITO'], ['Somatic mutation', null], ['', null]]) {
+    test(`${t || '(pusty)'} → ${k}`, () => assert.equal(L.inhClass(t), k));
+  }
+});
+
+describe('applyLiveData / applyInheritance — scenariusze', () => {
+  test('AD: BRCA1 heterozygota, OMIM jednoznaczny AD → scenariusz AD, ryzyko 50%', () => {
+    const c = applyLiveData(offline('Pacjentka, gen BRCA1 c.68_69del, heterozygota.'), small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]) }));
+    assert.equal(c.scenario, 'AD');
+    assert.equal(c.inheritanceClass, 'AD');
+    assert.equal(c.inheritanceSource, 'omim');
+    assert.match(c.inheritanceMode.pl, /^Autosomalne dominujące \(AD\) — wg OMIM #604370/);
+    assert.equal(c.dashboardTelemetry.cond2.val, '50');
+    assert.match(c.patientReport.hereditaryExplanation.pl, /dziedziczenie dominujące/);
+    assert.equal(c.inheritanceOriginal.pl.startsWith('Autosomalne dominujące'), true, 'pierwotny model zachowany');
+  });
+  test('AR_CARRIER: CFTR heterozygota, choroba z ClinVar dopasowana do OMIM AR → nosicielstwo', () => {
+    const c = applyLiveData(offline('Gen CFTR c.1521_1523del, heterozygota.'), small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', [...CF, ['277180', 'Congenital bilateral absence of vas deferens', 'Autosomal recessive']]) }));
+    assert.equal(c.scenario, 'AR_CARRIER');
+    assert.equal(c.carrierOnly, true);
+    assert.match(c.inheritanceMode.pl, /u heterozygoty: nosicielstwo/);
+    assert.match(c.patientReport.summary.pl, /Wykryto jedną zmianę w genie CFTR/);
+    assert.notEqual(proband(c).phenotype, 'affected');
+  });
+  test('AR_AFFECTED: CFTR homozygota', () => {
+    const c = applyLiveData(offline('Gen CFTR c.1521_1523del, homozygota.'), small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', CF) }));
+    assert.equal(c.scenario, 'AR_AFFECTED');
+    assert.equal(c.carrierOnly, false);
+  });
+  test('CNV_AD: delecja 22q11.2 z regionem ClinGen HI 3', () => {
+    const c = applyLiveData(offline('Heterozygotyczna delecja arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1, tetralogia Fallota.'), {
+      kind: 'cnv', checkedAt: '2026-12-01 10:00', assembly: 'GRCh37', cnv: { chr: '22', start: 18900000, end: 21500000, isDup: false, sizeKb: 2600 },
+      genes: { GRCh37: ['TBX1', 'COMT'], GRCh38: ['TBX1'] }, clinvar: { count: 0, rows: [] },
+      clingen: { genes: {}, regions: [{ id: 'ISCA-37446', name: '22q11.2 recurrent (DGS/VCFS) region (proximal, A-D) (includes TBX1)', hi: 3, ts: 1, overlap: 95 }] }
+    });
+    assert.equal(c.scenario, 'CNV_AD');
+    assert.equal(c.inheritanceSource, 'clingen');
+    assert.equal(c.variant.gene, '22q11.2 (CNV)');
+    assert.match(c.cnvLabel, /^heterozygotyczna delecja chr22:18900000-21500000 \(GRCh37\) — 22q11\.2 recurrent/);
+    assert.match(c.variant.genomic_grch38, /^chr22:18900000–21500000 \(GRCh37\)$/);
+    assert.equal(proband(c).phenotype, 'affected');
+  });
+  test('INVALID: błędny zapis HGVS (VariantValidator) → interpretacja i badania rodziny wstrzymane', () => {
+    const live = small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]), hgvsCheck: { status: 'invalid', reason: 'reference mismatch' } });
+    const c = applyLiveData(offline('Gen BRCA1 c.68_69del, heterozygota.'), live);
+    assert.equal(c.scenario, 'INVALID');
+    assert.equal(c.hgvsInvalid, true);
+    assert.equal(c.integrityAndProvenance.inferredInterpretation.pl, 'Interpretacja wstrzymana — zapis wariantu wymaga potwierdzenia.');
+    assert.match(c.integrityAndProvenance.uncertaintyNote.pl, /nie zgadza się z sekwencją referencyjną/);
+    for (const m of c.pedigreeMembers.filter((m) => /^II-[12]$/.test(m.id))) assert.match(m.testMethod.pl, /^Wstrzymane/);
+  });
+  test('INVALID: kafelki ryzyka nie powinny pokazywać 50%, skoro interpretacja jest wstrzymana', { todo: 'live-lookup.js:1148-1219 + rewriteForScenario — dashboardTelemetry.cond2/gauge zostają „50” / „50%” mimo scenariusza INVALID' }, () => {
+    const live = small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]), hgvsCheck: { status: 'invalid', reason: 'reference mismatch' } });
+    const c = applyLiveData(offline('Gen BRCA1 c.68_69del, heterozygota.'), live);
+    assert.equal(c.dashboardTelemetry.cond2.val, '—');
+  });
+  test('XLR: DMD hemizygota na chrX', () => {
+    const c = applyLiveData(offline('Pacjent, gen DMD c.31+1G>A, hemizygota.'), small('DMD', 'c.31+1G>A', 'X', ['Duchenne muscular dystrophy'], { omim: omim('DMD', [['310200', 'Duchenne muscular dystrophy', 'X-linked recessive'], ['300376', 'Becker muscular dystrophy', 'X-linked recessive']]) }));
+    assert.equal(c.inheritanceClass, 'XLR');
+    assert.equal(c.scenario, 'XLR');
+    assert.equal(c.dashboardTelemetry.cond2.unit, '% synów');
+  });
+  test('OMIM mieszany (AR + AD) bez dopasowania z ClinVar → „Nieustalone”, bez liczb ryzyka', () => {
+    const c = applyLiveData(offline('Gen GJB2 c.35del, heterozygota.'), small('GJB2', 'c.35del', '13', null, { omim: omim('GJB2', [['220290', 'Deafness, autosomal recessive 1A', 'Autosomal recessive'], ['601544', 'Deafness, autosomal dominant 3A', 'Autosomal dominant']]) }));
+    assert.equal(c.inheritanceClass, null);
+    assert.equal(c.inheritanceSource, 'omim-mixed');
+    assert.match(c.inheritanceMode.pl, /^Nieustalone/);
+    assert.match(c.inheritanceMode.pl, /Heterozygota: dla chorób AR — nosicielstwo/);
+    assert.equal(c.dashboardTelemetry.cond2.val, '—');
+  });
+  test('AI wskazało XLR dla genu autosomalnego → konflikt zgłoszony', () => {
+    const c = offline('Gen BRCA1 c.68_69del');
+    c.analysisSource = 'ai';
+    c.inheritanceMode = { pl: 'Sprzężone z X recesywne', en: 'X-linked recessive' };
+    applyLiveData(c, small('BRCA1', 'c.68_69del', '17', null, { omim: [] }));
+    assert.deepEqual(c.inheritanceConflict, { ai: 'XLR', omim: 'chromosom 17' });
+  });
+  test('ClinGen ma pierwszeństwo przed OMIM (BRCA2: AD + AR Fanconi, heterozygota → AD)', () => {
+    const live = small('BRCA2', 'c.5946del', '13', ['Hereditary breast ovarian cancer syndrome'], {
+      omim: omim('BRCA2', [['612555', 'Breast-ovarian cancer, familial, 2', 'Autosomal dominant'], ['605724', 'Fanconi anemia, complementation group D1', 'Autosomal recessive']]),
+      clingen: { genes: { BRCA2: { validity: [{ valid: true, moi: 'AD', d: 'hereditary breast ovarian cancer syndrome', cls: 'Definitive', id: 'X' }, { valid: true, moi: 'AR', d: 'Fanconi anemia complementation group D1', cls: 'Definitive', id: 'Y' }] } }, regions: [] }
+    });
+    const c = applyLiveData(offline('Gen BRCA2 c.5946del, heterozygota.'), live);
+    assert.equal(c.inheritanceSource, 'clingen');
+    assert.equal(c.inheritanceClass, 'AD');
+    assert.equal(c.scenario, 'AD');
+    assert.match(c.patientReport.hereditaryExplanation.pl, /Fanconi/);
+  });
+
+  test('AR heterozygota przy JEDNOZNACZNYM OMIM AR powinna dać AR_CARRIER (nie raport jak dla chorego)', () => {
+    const c = applyLiveData(offline('Gen PAH c.1222C>T, heterozygota. Osoba zdrowa, badanie nosicielstwa.'), small('PAH', 'c.1222C>T', '12', ['Phenylketonuria'], { omim: omim('PAH', [['261600', 'Phenylketonuria', 'Autosomal recessive']]) }));
+    assert.equal(c.scenario, 'AR_CARRIER');
+    assert.doesNotMatch(riskCardText(c), /rodzice osoby chorej/);
+    assert.notEqual(proband(c).phenotype, 'affected');
+  });
+});
+
+describe('złożona heterozygota (dwa warianty w jednym genie)', () => {
+  test('w trans → AR_AFFECTED, faza w tytule i źródłach', () => {
+    const c = applyLiveData(offline('CFTR c.1521_1523del oraz c.350G>A w trans (złożona heterozygota).'), cfCompound());
+    assert.deepEqual(c.compoundHet, { gene: 'CFTR', variants: ['c.1521_1523del', 'c.350G>A'], phase: 'trans' });
+    assert.equal(c.scenario, 'AR_AFFECTED');
+    assert.match(c.inheritanceMode.pl, /dwa warianty w CFTR \(w trans\)/);
+    assert.match(c.title.pl, /c\.1521_1523del \+ CFTR c\.350G>A \(w trans\)/);
+    assert.ok(c.integrityAndProvenance.sources.some((s) => s.db === 'Układ wariantów' && /w trans/.test(s.status)));
+  });
+  test('faza nieznana → AR_AFFECTED z adnotacją „faza nieznana” i zaleceniem badania rodziców', () => {
+    const c = applyLiveData(offline('CFTR c.1521_1523del oraz c.350G>A.'), cfCompound());
+    assert.equal(c.compoundHet.phase, 'unknown');
+    assert.equal(c.scenario, 'AR_AFFECTED');
+    assert.match(c.integrityAndProvenance.uncertaintyNote.pl, /faza nieznana \(cis czy trans\?\)/);
+  });
+  test('w cis → NIE jest AR_AFFECTED', () => {
+    const c = applyLiveData(offline('CFTR c.1521_1523del oraz c.350G>A, oba warianty w cis.'), cfCompound());
+    assert.equal(c.compoundHet.phase, 'cis');
+    assert.notEqual(c.scenario, 'AR_AFFECTED');
+  });
+  test('„na tym samym allelu (wykluczono układ trans)” to faza cis', { todo: 'live-lookup.js:1508 — regex trans sprawdzany przed cis; słowo „trans” w zaprzeczeniu daje phase="trans" → AR_AFFECTED' }, () => {
+    const c = applyLiveData(offline('CFTR c.1521_1523del oraz c.350G>A na tym samym allelu (wykluczono układ trans).'), cfCompound());
+    assert.equal(c.compoundHet.phase, 'cis');
+  });
+});
+
+describe('brak danych z baz — nic nie jest zmyślane', () => {
+  test('kind "none": ClinVar/gnomAD „nie sprawdzono”, model dziedziczenia oznaczony jako zgadnięty, bez liczb ryzyka', () => {
+    const c = applyLiveData(offline('Wynik opisowy bez nazwy genu.'), { kind: 'none', checkedAt: '2026-12-01 10:00', note: '' });
+    assert.match(c.scienceAnalysis.clinvar.significance, /^nie sprawdzono/);
+    assert.equal(c.inheritanceSource, 'inferred');
+    assert.match(c.inheritanceMode.pl, /zgadnięte z opisu, niepotwierdzone$/);
+    assert.equal(c.dashboardTelemetry.cond2.val, '—');
+    assert.equal(c.badge.pl, 'Dziedziczenie niepotwierdzone');
+  });
+  test('kind "none" z CNV bez koordynat → prośba o koordynaty', () => {
+    const c = applyLiveData(offline('Delecja eksonów 3-5 genu PMS2.'), { kind: 'none', checkedAt: 'x', cnvWithoutCoords: true });
+    assert.match(c.integrityAndProvenance.uncertaintyNote.pl, /bez pozycji genomowych/);
+  });
+  test('kind "error" → „błąd połączenia”, źródło „do weryfikacji”', () => {
+    const c = applyLiveData(offline('Gen BRCA1 c.68_69del.'), { kind: 'error', checkedAt: 'x', error: 'HTTP 500' });
+    assert.match(c.scienceAnalysis.clinvar.significance, /błąd połączenia/);
+    assert.ok(c.integrityAndProvenance.sources.some((s) => /Błąd połączenia \(HTTP 500\)/.test(s.status)));
+  });
+  test('liveLookup przy całkowitym braku sieci nie rzuca i NIE woła workera AI ani /review', async () => {
+    const before = fetchLog.length;
+    const r = await liveLookup(offline('Gen BRCA1 c.68_69del heterozygota'));
+    assert.ok(['small', 'error', 'none'].includes(r.kind));
+    const urls = fetchLog.slice(before);
+    assert.ok(urls.length > 0, 'zapytania były próbowane (i zablokowane przez strażnika)');
+    for (const u of urls) {
+      assert.doesNotMatch(u, /gencode-ai/);
+      assert.doesNotMatch(u, /\/review/);
+    }
+    const c = applyLiveData(offline('Gen BRCA1 c.68_69del heterozygota'), r);
+    assert.doesNotMatch(c.scienceAnalysis.clinvar.significance, /Pathogenic|Benign/);
+  });
+});

@@ -4,7 +4,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
-import { proxyState } from './live-lookup.js?v=22';
+import { proxyState } from './live-lookup.js?v=23';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
@@ -92,11 +92,15 @@ const costUsd = (u) => (u.input * 4 + u.output * 20) / 1e6;
 /** Panel of three Claude Opus 5.5 reviewers (clinical geneticist, laboratory, patient communication). */
 export async function requestReview(c) {
   if (!(await reviewAvailable())) return { error: 'unavailable' };
+  // the paid review needs the same access code as the AI analysis (saved after a successful AI run)
+  let code = '';
+  try { code = localStorage.getItem('gencode_ai_code_v1') || ''; } catch (e) { /* storage blocked */ }
+  if (!code) return { error: 'no_code' };
   const body = JSON.stringify({ facts: buildFacts(c), report: buildReport(c), roles: ROLES });
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 240000);
   try {
-    const r = await fetch(`${OMIM_PROXY_URL.replace(/\/$/, '')}/review`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: ctl.signal });
+    const r = await fetch(`${OMIM_PROXY_URL.replace(/\/$/, '')}/review`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': code }, body, signal: ctl.signal });
     const j = await r.json().catch(() => ({ error: 'bad_json' }));
     if (!r.ok) return { error: j.error || `http_${r.status}` };
     const at = new Date().toISOString().slice(0, 16).replace('T', ' ');
