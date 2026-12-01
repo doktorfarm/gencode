@@ -494,7 +494,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
             pl: [
               isSomaticMentioned
                 ? "Wariant wykryty w materiale z guza wymaga weryfikacji w tkance nienowotworowej (leukocyty krwi obwodowej) przed rozpoczęciem diagnostyki kaskadowej u krewnych."
-                : "Potwierdzenie zmiany konstytucjonalnej we krwi obwodowej pozwala na bezpośrednie badanie celowane (sekwencjonowanie Sangera / MLPA / kariotyp) u krewnych I stopnia.",
+                : `Jeśli zmiana jest konstytucyjna (obecna we krwi), krewnym I stopnia można zaproponować badanie celowane tej konkretnej zmiany (${cnvMatch ? "MLPA / qPCR / mikromacierz" : karyotypeMatch && !genes.length ? "kariotyp / FISH" : "sekwencjonowanie Sangera"}).`,
               `Mechanizm dziedziczenia: ${inheritancePl}.`
             ],
             en: [
@@ -528,7 +528,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
         id: "II-1", gen: "II", label: "II-1",
         name: { pl: "Ojciec probanta", en: "Proband's Father" },
         sex: "M", age: { pl: "Ojciec", en: "Father" }, subLabel: { pl: "krewny I stopnia", en: "1° relative" },
-        deceased: false, phenotype: "unaffected",
+        deceased: false, phenotype: "unknown",
         condition: { pl: "Ustalenie linii przekazującej wariant (lub wykluczenie mutacji de novo)", en: "Determination of transmitting parental line (or de novo exclusion)" },
         x: 440, y: 215, priority: "step2",
         testMethod: { pl: `Celowane badanie ${gene} ${hgvs_c} z krwi obwodowej`, en: `Targeted ${gene} ${hgvs_c} peripheral blood test` },
@@ -544,7 +544,7 @@ function analyzeOfflineGeneralGenetics({ text }) {
         id: "II-2", gen: "II", label: "II-2",
         name: { pl: "Matka probanta", en: "Proband's Mother" },
         sex: "F", age: { pl: "Matka", en: "Mother" }, subLabel: { pl: "krewna I stopnia", en: "1° relative" },
-        deceased: false, phenotype: "unaffected",
+        deceased: false, phenotype: "unknown",
         condition: { pl: "Ustalenie linii przekazującej wariant", en: "Determination of transmitting parental line" },
         x: 720, y: 215, priority: "step2",
         testMethod: { pl: `Celowane badanie ${gene} ${hgvs_c} z krwi obwodowej`, en: `Targeted ${gene} ${hgvs_c} peripheral blood test` },

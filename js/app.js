@@ -11,13 +11,13 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode16';
+import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode17';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
 import { liveLookup, applyLiveData } from './live-lookup.js?v=14';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
-import { requestReview, reviewAvailable } from './review.js?v=2';
+import { requestReview, reviewAvailable } from './review.js?v=3';
 import { redactImage } from './image-redact.js?v=3';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';

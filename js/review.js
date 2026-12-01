@@ -49,7 +49,9 @@ function buildReport(c) {
     title: cut(pl(c.title), 300),
     variantAsWritten: { gene: v.gene, hgvs_c: v.hgvs_c, hgvs_p: v.hgvs_p },
     classification: cut(pl(v.classification), 300),
-    inheritanceAsWritten: cut(pl(c.inheritanceOriginal || c.inheritanceMode), 400),
+    // what the report shows now; the AI's own original wording is added separately so a disagreement can be flagged
+    inheritanceShown: cut(pl(c.inheritanceMode), 400),
+    inheritanceOriginallyWrittenByAI: c.analysisSource === 'ai' ? cut(pl(c.inheritanceOriginal), 400) : undefined,
     clinicalConclusion: cut(pl(c.q2Analysis?.verdictBanner), 1500),
     reasoning: (c.q2Analysis?.cards || []).slice(0, 4).map((k) => ({ title: cut(pl(k.title), 200), points: (k.points?.pl || []).slice(0, 6).map((t) => cut(t, 600)) })),
     observedVsInferred: { observed: cut(pl(c.integrityAndProvenance?.observedFinding), 600), inferred: cut(pl(c.integrityAndProvenance?.inferredInterpretation), 600) },
