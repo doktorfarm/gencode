@@ -14,6 +14,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
+import { toEn } from './report-en.js?v=4';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -869,6 +870,81 @@ function rewriteForScenario(c, live) {
     default:
       return;
   }
+  // English: the same rules, written in English (not a machine translation of the Polish text)
+  const E = {}; // patient texts
+  const FE = {}; // family plan
+  let counselEn = '';
+  {
+    const cvEn0 = /pathogenic/i.test(cvCls) && !/likely|conflict/i.test(cvCls) ? 'disease-causing' : /likely pathogenic/i.test(cvCls) ? 'likely disease-causing' : /benign/i.test(cvCls) ? 'harmless' : /uncertain/i.test(cvCls) ? 'of uncertain significance' : '';
+    const asDb = cvEn0 ? `, listed in medical databases as ${cvEn0}` : '';
+    const whatEn = live.kind === 'cnv' ? `a missing piece of DNA${cnvGenes.length ? ` covering the ${cnvGenes.length > 1 ? 'genes' : 'gene'} ${cnvGenes.join(' and ')}` : ''}` : cGene;
+    const withGeneEn = manyGenes ? 'these genes' : 'this gene';
+    const two = ch && ch.variants?.length >= 2;
+    switch (sc) {
+      case 'INVALID':
+        E.summary = `The variant as written in the report (${what}) could not be confirmed — it does not match the gene sequence. This is usually a typing or reading error. Before anything is interpreted, a clinical geneticist will check the original laboratory report.`;
+        E.heredity = 'Until the variant notation is confirmed, it is not possible to say whether or how it can be inherited.';
+        E.steps = ['Step 1: Show the original test report to a clinical geneticist or ask the laboratory to confirm the variant notation.', 'Step 2: Until this is clarified, relatives should not be tested for this variant.', 'Step 3: Once the correct notation is confirmed, the report will be prepared again.'];
+        FE.parents = { test: 'On hold — first the laboratory confirms the variant notation', risk: 'To be determined' };
+        FE.proband = { test: 'Laboratory confirmation of the variant notation (original report)' };
+        counselEn = 'The variant notation does not match the reference sequence — confirm the result with the laboratory before any interpretation or family testing.';
+        break;
+      case 'AR_CARRIER':
+        E.summary = `One change was found in the ${gene} gene (${whatEn})${asDb}. The disease linked to ${withGeneEn} develops only when both copies of the gene are changed. With one change, a person is usually a healthy carrier.`;
+        E.heredity = 'This is recessive inheritance: a child is affected only if it receives a changed copy of the gene from both parents. If your partner is also a carrier, each child has a 1 in 4 (25%) chance of the disease.';
+        E.steps = ['Step 1: Discuss the result with a clinical geneticist — you will learn what being a carrier means for you and for family planning.', 'Step 2: If you are planning children, consider carrier testing for your partner.', 'Step 3: Your brothers and sisters may be carriers (most often 1 in 2) — they can be tested for the same change if they wish.'];
+        FE.parents = { test: `Targeted test for ${what} — which parent it came from (optional)`, risk: 'One parent is usually a carrier' };
+        FE.proband = { test: 'Carrier — genetic counselling, partner testing when planning a family' };
+        counselEn = 'Heterozygote in an AR disease gene: usually an asymptomatic carrier. Relevance: risk for offspring (25% if the partner is a carrier) — partner testing advised; siblings have about a 50% chance of being carriers.';
+        break;
+      case 'AR_AFFECTED':
+        E.summary = live.kind === 'cnv'
+          ? `${whatEn.charAt(0).toUpperCase() + whatEn.slice(1)} was found in both copies of the chromosome.`
+          : two
+            ? `Two changes were found in the ${gene} gene (${whatEn})${asDb}. ${ch.phase === 'trans' ? 'According to the laboratory they lie on different copies of the gene (one from each parent)' : 'It is not yet known whether they lie on different copies of the gene — testing the parents will show this'}.`
+            : `A change was found in both copies of the ${gene} gene (${whatEn})${asDb}.`;
+        E.summary += ` This combination may explain the symptoms of the disease linked to ${withGeneEn} — a clinical geneticist will discuss what it means for you.`;
+        E.heredity = `This is recessive inheritance: people are affected when both copies of the gene are changed (one from the mother, one from the father). The parents are then usually healthy carriers — testing them will confirm this. If so, each further child of the same parents has a 1 in 4 (25%) chance of the disease.${live.kind === 'cnv' && c.inheritanceClass === 'DIGENIC' ? ' The disease needs both genes to be lost; this deletion removes both at once, so in the family it is inherited like a single recessive change.' : ''}`;
+        E.steps = [
+          'Step 1: Discuss the result with a clinical geneticist and the doctor treating you.',
+          `Step 2: Testing the parents${two ? ' for both changes' : ''} will show whether each of them passed on one change — the risk for further children depends on this.`,
+          'Step 3: Brothers and sisters may be affected or be carriers — the clinical geneticist will plan their testing.'
+        ];
+        FE.parents = {
+          test: two
+            ? `Targeted test for both variants (${ch.variants.join(' and ')}) — confirms the phase (trans): each parent should carry one`
+            : live.kind === 'cnv' ? 'Parental testing for this deletion (MLPA / qPCR) — confirms carrier status' : `Targeted test for ${what} — confirms carrier status`,
+          risk: 'Probable carrier (to be confirmed)'
+        };
+        FE.proband = { test: 'Result to be discussed with a clinical geneticist and the treating doctor' };
+        counselEn = two
+          ? `Two variants in ${ch.gene} (${ch.phase === 'trans' ? 'in trans per report' : 'phase unknown'}): testing the parents for both variants confirms the phase. With confirmed trans phase the parents are carriers, the risk for a further child is 25%, and a healthy sibling has a 2/3 chance of being a carrier.`
+          : 'Homozygote in an AR disease gene: the parents are usually carriers (to be confirmed; rarely uniparental disomy or a deletion), the risk for a further child is 25%, and a healthy sibling has a 2/3 chance of being a carrier.';
+        break;
+      case 'AD': {
+        E.summary = `A change was found in the ${gene} gene (${whatEn})${asDb}. Such a change may increase the risk of the disease linked to ${withGeneEn} — it does not mean that the disease will certainly develop. A clinical geneticist will discuss what it means for you.`;
+        E.heredity = 'This is dominant inheritance: each child of a person with the change has a 1 in 2 (50%) chance of inheriting it. The change may have been passed on by one parent or may have arisen for the first time in you.';
+        E.steps = ['Step 1: Discuss the result with a clinical geneticist — together you will plan care and any check-ups.', 'Step 2: First-degree relatives (parents, brothers and sisters, children) can be tested for this specific change.', 'Step 3: Children are usually tested only when the result would change their medical care in childhood — the clinical geneticist will decide.'];
+        FE.parents = { test: `Targeted test for ${what} — which parent it came from (or whether it arose de novo)`, risk: 'One parent may be a carrier (or de novo)' };
+        FE.proband = { test: 'Genetic counselling; care plan per the recommendations for this gene' };
+        counselEn = 'AD: children and siblings of a carrier have a 50% risk of inheriting the change; unaffected parents may reflect incomplete penetrance or a de novo change; predictive testing of minors only for childhood-onset conditions with possible intervention.';
+        const arOther = (c.scienceAnalysis?.clingen?.genes?.[gene]?.validity || []).find((x) => x.valid && x.moi === 'AR');
+        if (arOther) {
+          E.heredity += ` The same gene, when both copies are changed (one from each parent), causes a different, rare disease (${arOther.d}) — this matters for family planning if your partner also has a change in this gene.`;
+          counselEn += ` Reproductive note: ${gene} also causes an AR disease (${arOther.d}, ClinGen ${arOther.cls}) — if both partners are carriers the risk for a child is 25%; consider partner testing.`;
+        }
+        break;
+      }
+      case 'CNV_AD':
+        E.summary = `A missing piece of a chromosome was found${/\d+[pq][\d.]+/.test(c.cnvLabel || '') ? ` (region ${(c.cnvLabel.match(/\d+[pq][\d.]+/) || [''])[0]})` : ''}. ClinGen experts describe this region as important for health when one copy is missing. It may explain the symptoms — a clinical geneticist will discuss the details.`;
+        E.heredity = 'Such a change often arises for the first time in a child (it is not inherited), but sometimes one parent passes it on. A person with this change has a 1 in 2 (50%) chance of passing it on to each child.';
+        E.steps = ['Step 1: Discuss the result with a clinical geneticist — they will plan further tests and specialist care.', 'Step 2: Testing the parents (MLPA, FISH or microarray) will show whether the change is inherited or arose for the first time.', 'Step 3: The risk for brothers, sisters and further children depends on the parents’ result.'];
+        FE.parents = { test: 'Parental testing (MLPA / FISH / microarray) — inherited or de novo CNV', risk: 'Most often de novo — to be determined' };
+        FE.proband = { test: 'Genetic counselling and specialist care for the syndrome' };
+        counselEn = 'CNV with established haploinsufficiency (ClinGen): often de novo; parental testing (MLPA/FISH/microarray) sets the recurrence risk — low if de novo (germline mosaicism risk), 50% if inherited.';
+        break;
+    }
+  }
   // several variants: title and observation list all of them
   if (live.kind === 'small' && varList.length > 1) {
     const all = varList.join(' + ');
@@ -878,24 +954,24 @@ function rewriteForScenario(c, live) {
   }
   // write back
   const pr = (c.patientReport = c.patientReport || {});
-  pr.summary = { pl: P.summary, en: P.summary }; // English is written from the same rules later; until then both show the checked text
-  pr.hereditaryExplanation = { pl: P.heredity, en: P.heredity };
-  pr.simpleSteps = { pl: P.steps, en: P.steps };
+  pr.summary = { pl: P.summary, en: E.summary || P.summary };
+  pr.hereditaryExplanation = { pl: P.heredity, en: E.heredity || P.heredity };
+  pr.simpleSteps = { pl: P.steps, en: E.steps || P.steps };
   const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
-  if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counsel] };
+  if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counselEn || counsel] };
   for (const m of c.pedigreeMembers || []) {
     if (isParent(m, c) && F.parents) {
-      m.testMethod = { pl: F.parents.test, en: F.parents.test };
+      m.testMethod = { pl: F.parents.test, en: FE.parents?.test || F.parents.test };
       if (sc === 'AR_AFFECTED') {
         m.condition = both(m.sex === 'F' ? 'Prawdopodobna nosicielka — do potwierdzenia' : 'Prawdopodobny nosiciel — do potwierdzenia', 'Probable carrier — to be confirmed');
         m.clinicalRationale = both('W chorobie recesywnej oboje rodzice są zwykle nosicielami; badanie to potwierdza (rzadko: jednorodzicielska disomia lub delecja) i określa ryzyko dla rodzeństwa.', 'In a recessive disorder both parents are usually carriers; testing confirms this and sets the risk for siblings.');
       }
-      if (m.riskByScenario?.pending) m.riskByScenario.pending.risk = F.parents.risk;
+      if (m.riskByScenario?.pending) { m.riskByScenario.pending.risk = F.parents.risk; m.riskByScenario.pending.riskEn = FE.parents?.risk; }
       m.phenotype = 'unknown';
     }
     if (m.proband && F.proband) {
       if (F.proband.phenotype) m.phenotype = F.proband.phenotype;
-      m.testMethod = { pl: F.proband.test, en: F.proband.test };
+      m.testMethod = { pl: F.proband.test, en: FE.proband?.test || F.proband.test };
     }
   }
   // recessive picture: the "inherited vs. de novo" note belongs to dominant disorders
@@ -973,11 +1049,17 @@ function refreshReportTexts(c, live, geneBefore) {
     dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ' — genom referencyjny wywnioskowany, opis go nie podaje' : ''}): ClinVar — ${live.clinvar?.count ?? 0} ${plOverlap(live.clinvar?.count ?? 0)} CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}${rows.length ? `; wśród ${rows.length} najbliższych: ${nP} (prawdop.) patogennych, ${nU} niepewnych/sprzecznych, ${nB} (prawdop.) łagodnych` : ''}${c.scienceAnalysis?.clingenCnvNote ? `. ${c.scienceAnalysis.clingenCnvNote}` : ''}`;
   }
   const dbSentence = `${c.hgvsInvalid ? 'UWAGA: zapis wariantu nie zgadza się z sekwencją referencyjną (literówka lub błąd odczytu) — interpretacja i badania rodziny wstrzymane do potwierdzenia w laboratorium. ' : ''}Dane z baz (na żywo ${live.checkedAt}): ${String(dbLine).replace(/[.\s]+$/, '')}.`;
+  const dbSentenceEn = toEn(dbSentence);
   if (c.q2Analysis?.verdictBanner && !/Dane z baz \(na żywo/.test(c.q2Analysis.verdictBanner.pl || '')) {
     c.q2Analysis.verdictBanner.pl = tidy(`${c.q2Analysis.verdictBanner.pl} ${dbSentence}`);
+    const enV = String(c.q2Analysis.verdictBanner.en || '').replace(/\s*Database data \(live[^]*$/, '');
+    c.q2Analysis.verdictBanner.en = `${enV} ${dbSentenceEn}`.trim();
   }
   const card0 = c.q2Analysis?.cards?.[0];
-  if (card0?.points?.pl) card0.points.pl = [dbSentence, ...card0.points.pl.filter((t) => !/^Dane z baz \(na żywo/.test(t))];
+  if (card0?.points?.pl) {
+    card0.points.pl = [dbSentence, ...card0.points.pl.filter((t) => !/^Dane z baz \(na żywo/.test(t))];
+    card0.points.en = [dbSentenceEn, ...((card0.points.en || []).filter((t) => !/^Database data \(live/.test(t)))];
+  }
   // 3) zygosity from the report text, stated where the observation is described
   const zyg = String(c.variant?.germlineLikelihood || '');
   const obs = c.integrityAndProvenance?.observedFinding;

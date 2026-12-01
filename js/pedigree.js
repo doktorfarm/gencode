@@ -2,6 +2,8 @@
  * Corrected Textbook-Accurate Clinical Genetics Pedigree SVG Renderer (PTGC / Bennett / NSGC)
  * Spacious 1160x660 layout with zero label overlap, multi-line captions, and Exam B&W / Clinical Color toggle.
  */
+import { toEn } from './report-en.js?v=4';
+
 /** Shortens a label at a word boundary (no cut words like "Jedno z rodzic"). */
 function shortLabel(t, max) {
   const s = String(t || '').trim();
@@ -85,7 +87,7 @@ export function renderPedigreeSVG(
       if (scenario === "somatic") {
         return { text: "0%", color: "#15803d", bg: "#dcfce7" };
       }
-      return info.risk ? { text: shortLabel(info.risk, 18), color: "#9a3412", bg: "#ffedd5" } : null;
+      return info.risk ? { text: shortLabel(lang === "en" ? toEn(info.riskEn || info.risk) : info.risk, 18), color: "#9a3412", bg: "#ffedd5" } : null;
     }
 
     if (m.id === "III-3") {
@@ -351,8 +353,9 @@ export function renderPedigreeSVG(
         </g>`
       : "";
 
-    const line1 = m.age?.[lang] || m.age?.pl || "";
-    const line2 = m.subLabel ? (m.subLabel[lang] || m.subLabel.pl || "") : "";
+    const tr = (x) => (lang === "en" ? toEn(x) : x);
+    const line1 = tr(m.age?.[lang] || m.age?.pl || "");
+    const line2 = tr(m.subLabel ? (m.subLabel[lang] || m.subLabel.pl || "") : "");
 
     return `
       <g class="pedigree-node" data-member-id="${m.id}" style="cursor: pointer;">

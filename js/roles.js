@@ -109,7 +109,7 @@ function patientTitle(c, lang) {
   if (name && name.length < 120 && !/^\.{2,}$|weryfikacji|verified|^—$/i.test(name)) return name;
   return pick(c.title)
     .replace(/^(Przypadek|Case)\s+\d+\s+—\s+/, '')
-    .replace(/^Analiza przypadku\s+—\s+/, lang === 'en' ? 'Genetic test result — ' : 'Wynik badania genetycznego — ')
+    .replace(/^(?:Analiza przypadku|Case analysis)\s+—\s+/i, lang === 'en' ? 'Genetic test result — ' : 'Wynik badania genetycznego — ')
     .replace(/\s*\(?\b(?:chr)?\d{1,2}:\d[\d,]*\s*[–-]\s*\d[\d,]*\b\)?/g, '')
     .replace(/\s*\(\s*~?\d+(?:[.,]\d+)?\s*[kM]b\s*\)/gi, '')
     .replace(/\s*\((?:GRCh3[78]|hg19|hg38)[^)]*\)/gi, '')

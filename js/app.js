@@ -10,14 +10,15 @@
  */
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
-import { renderPedigreeSVG } from './pedigree.js?v=gencode14';
+import { renderPedigreeSVG } from './pedigree.js?v=gencode18';
 import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode26';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=9';
+import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=27';
+import { toEn, startEnglishPass } from './report-en.js?v=4';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=31';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=15';
+import { requestReview, reviewAvailable } from './review.js?v=19';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -329,6 +330,8 @@ class ClinicalGeneticsWorkspace {
     }
 
     this.applyTranslations();
+    // English mode: fixed Polish phrases from the app rules are translated wherever they appear (also later renders)
+    this._enPass = startEnglishPass(() => this.lang === 'en');
     // Role entry (?role=clinician | ?role=patient): no demo case is preloaded
     if (installRoles(this, { CASES_DATA })) {
       this.setAudienceMode(this.audienceMode, false);
@@ -1078,6 +1081,8 @@ class ClinicalGeneticsWorkspace {
       this.renderActiveCase();
     }
     this.setAudienceMode(this.audienceMode, false);
+    // English: also the fixed Polish phrases written by the app rules (variant descriptions, notes, labels)
+    if (lang === 'en') this._enPass?.run();
   }
 
   applyTranslations() {
@@ -1095,6 +1100,13 @@ class ClinicalGeneticsWorkspace {
   /** Built-in demo cases may carry authored HTML; everything else (uploaded, AI, links) is escaped. */
   htmlOf(t) {
     return CASES_DATA[this.activeCase?.id] ? String(t ?? '') : escapeHtml(t);
+  }
+
+  /** Text of a {pl, en} field in the current language; English also gets the app's fixed Polish phrases translated. */
+  T(o) {
+    if (o == null) return '';
+    if (typeof o !== 'object') return this.lang === 'en' ? toEn(o) : String(o);
+    return this.lang === 'en' ? toEn(o.en || o.pl || '') : o.pl || o.en || '';
   }
 
   loadCase(caseData, scrollToReport = false) {
@@ -1159,7 +1171,7 @@ class ClinicalGeneticsWorkspace {
 
     const setTxt = (id, val) => {
       const el = document.getElementById(id);
-      if (el) el.textContent = val === undefined || val === null || val === '' ? ND : val;
+      if (el) el.textContent = val === undefined || val === null || val === '' ? ND : this.lang === 'en' ? toEn(val) : val;
     };
     const pick = (obj) => (typeof obj === 'object' && obj !== null ? obj[this.lang] || obj.pl : obj);
 
@@ -1269,7 +1281,7 @@ class ClinicalGeneticsWorkspace {
 
     if (badgeEl) badgeEl.textContent = c.badge?.[this.lang] || 'Przypadek Kliniczny';
     if (domainEl) domainEl.textContent = c.inheritanceMode?.[this.lang] || c.category?.[this.lang] || '';
-    if (titleEl) titleEl.textContent = c.title?.[this.lang] || '';
+    if (titleEl) titleEl.textContent = this.T(c.title);
 
     // Populate Level 1 Scientific Integrity & Uncertainty Separation Grid
     // (cases written by the AI before this grid was filled in: build it from the report's own fields)
@@ -1281,10 +1293,10 @@ class ClinicalGeneticsWorkspace {
     const bndEl = document.getElementById('int-boundary-text');
     const uncEl = document.getElementById('int-uncertainty-text');
 
-    if (obsEl) obsEl.textContent = ip.observedFinding?.[this.lang] || '';
-    if (infEl) infEl.textContent = ip.inferredInterpretation?.[this.lang] || '';
-    if (bndEl) bndEl.textContent = ip.classificationVsDiagnosis?.[this.lang] || '';
-    if (uncEl) uncEl.textContent = ip.uncertaintyNote?.[this.lang] || '';
+    if (obsEl) obsEl.textContent = this.T(ip.observedFinding);
+    if (infEl) infEl.textContent = this.T(ip.inferredInterpretation);
+    if (bndEl) bndEl.textContent = this.T(ip.classificationVsDiagnosis);
+    if (uncEl) uncEl.textContent = this.T(ip.uncertaintyNote);
 
     this.renderPatientReport();
     this.renderPatientCard();
@@ -1404,9 +1416,9 @@ class ClinicalGeneticsWorkspace {
       phenoEl.textContent = member.condition?.[this.lang] || '';
     }
     if (genoEl) {
-      const rk = String(scenarioObj.risk || '').trim();
+      const rk = this.lang === 'en' ? toEn(String(scenarioObj.riskEn || scenarioObj.risk || '').trim()) : String(scenarioObj.risk || '').trim();
       // proband: a bare percentage, or a parent label written onto the proband by older versions, says nothing true
-      genoEl.textContent = member.proband && (/^\d{1,3}\s?%$/.test(rk) || /nosiciel obligatoryjny/i.test(rk))
+      genoEl.textContent = member.proband && (/^\d{1,3}\s?%$/.test(rk) || /nosiciel obligatoryjny|obligate carrier/i.test(rk))
         ? (this.lang === 'pl' ? `Nosiciel wariantu (z wyniku)${this.activeCase.variant?.germlineLikelihood ? ` — ${this.activeCase.variant.germlineLikelihood}` : ''}` : 'Carries the variant (per report)')
         : rk || '—';
     }
@@ -1477,7 +1489,7 @@ class ClinicalGeneticsWorkspace {
     const stars = (String(cv.stars || '').match(/★+/) || [''])[0];
     // CNV: overlapping ClinVar entries are other people's results — distribution, no bold class, no stars
     if (checked && live.kind === 'cnv') {
-      const [main, note] = String(cv.significance || '—').split(' — ');
+      const [main, note] = String(this.lang === 'en' ? toEn(cv.significance || '—') : cv.significance || '—').split(' — ');
       row('ClinVar', `${esc(main)}${note ? `<div class="gc-ev-muted">${esc(note)}</div>` : ''}`, 'db');
     } else
     row('ClinVar', checked ? `<b>${esc(String(cv.significance || '—').split(' — ')[0])}</b> ${stars ? `<span class="gc-ev-stars">${stars}</span>` : ''} ${cvId}` : `<span class="gc-ev-muted">${esc(cv.significance || (pl ? 'nie sprawdzono' : 'not checked'))}</span>`, checked && cvId ? 'db' : checked ? 'db' : 'none');
@@ -1659,7 +1671,7 @@ class ClinicalGeneticsWorkspace {
           (item) => `
         <div class="kv-box${item.long ? ' kv-long' : ''}">
           <span class="kv-label">${escapeHtml(item.label)}</span>
-          <span class="kv-val">${escapeHtml(item.val)}</span>
+          <span class="kv-val">${escapeHtml(this.T(item.val))}</span>
         </div>
       `
         )
@@ -1684,14 +1696,14 @@ class ClinicalGeneticsWorkspace {
     if (clinvarEl) {
       const cvId = sci.clinvar?.variationId || v.clinvar_id || '—';
       const cvUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(sci.clinvar?.url || '') ? sci.clinvar.url : '';
-      clinvarEl.innerHTML = `<strong>ClinVar (${cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${escapeHtml(cvId)}</a>` : escapeHtml(cvId)}):</strong> ${escapeHtml(
+      clinvarEl.innerHTML = `<strong>ClinVar (${cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${escapeHtml(cvId)}</a>` : escapeHtml(cvId)}):</strong> ${escapeHtml(this.T(
         sci.clinvar?.significance || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
-      )} — ${escapeHtml(sci.clinvar?.stars || v.review_status || (this.lang === 'pl' ? 'status do weryfikacji' : 'status to verify'))}`;
+      ))} — ${escapeHtml(sci.clinvar?.stars || v.review_status || (this.lang === 'pl' ? 'status do weryfikacji' : 'status to verify'))}`;
     }
     if (gnomadEl) {
-      gnomadEl.innerHTML = `<strong>gnomAD v4.1 (${escapeHtml(sci.gnomad?.variantId || v.genomic_grch38 || 'GRCh38')}):</strong> AF = ${escapeHtml(
+      gnomadEl.innerHTML = `<strong>gnomAD v4.1 (${escapeHtml(sci.gnomad?.variantId || v.genomic_grch38 || 'GRCh38')}):</strong> AF = ${escapeHtml(this.T(
         sci.gnomad?.globalAF || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
-      )} — ${escapeHtml(this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || '')}`;
+      ))} — ${escapeHtml(this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || '')}`;
     }
     // In-silico predictors (Ensembl VEP plugins) — evidence only
     const predEl = document.getElementById('pro-science-predictors');
@@ -1777,9 +1789,9 @@ class ClinicalGeneticsWorkspace {
         .map(
           (s) => `
         <div class="gc-prov-row">
-          <span class="gc-prov-db">${escapeHtml(s.db)} <small>(${escapeHtml(s.version)})</small></span>
+          <span class="gc-prov-db">${escapeHtml(this.T(s.db))} <small>(${escapeHtml(s.version)})</small></span>
           <code class="gc-prov-id">${escapeHtml(s.id)}</code>
-          <span class="gc-prov-status${/weryfik|verif|—|brak/i.test(s.status) ? ' is-pending' : ''}">${escapeHtml(s.status)}</span>
+          <span class="gc-prov-status${/weryfik|verif|—|brak/i.test(s.status) ? ' is-pending' : ''}">${escapeHtml(this.T(s.status))}</span>
         </div>
       `
         )
@@ -2061,7 +2073,7 @@ class ClinicalGeneticsWorkspace {
             ? m.riskByScenario?.pending?.actionPl
             : m.riskByScenario?.pending?.actionEn) ||
           '—';
-        const ratStr = m.clinicalRationale?.[this.lang] || '—';
+        const ratStr = this.T(m.clinicalRationale) || '—';
 
         return `
         <tr data-member-row="${escapeHtml(m.id)}" style="cursor:pointer;">
@@ -2073,7 +2085,7 @@ class ClinicalGeneticsWorkspace {
           </td>
           <td>${this.htmlOf(m.condition?.[this.lang] || '')}</td>
           <td><span class="badge ${pInfo.cls}">${pInfo[this.lang]}</span></td>
-          <td style="font-weight:500; color:var(--text-primary);">${this.htmlOf(testStr)}</td>
+          <td style="font-weight:500; color:var(--text-primary);">${this.htmlOf(this.lang === 'en' ? toEn(testStr) : testStr)}</td>
           <td>${this.htmlOf(ratStr)}</td>
         </tr>
       `;

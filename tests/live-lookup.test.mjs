@@ -268,3 +268,25 @@ describe('brak danych z baz — nic nie jest zmyślane', () => {
     assert.doesNotMatch(c.scienceAnalysis.clinvar.significance, /Pathogenic|Benign/);
   });
 });
+
+const { toEn } = await import(`${ROOT}/js/report-en.js`);
+describe('wersja EN raportu — bez polskich tekstów', () => {
+  const POLISH = /[ąćęłńśźżĄĆĘŁŃŚŹŻ]|\b(nie|jest|oraz|wynik|badanie|rodzic\w*|ryzyko|krok|lekarz\w*|nosiciel\w*)\b/i;
+  const enTexts = (c) => {
+    const pr = c.patientReport || {};
+    const fam = (c.pedigreeMembers || []).flatMap((m) => [m.testMethod?.en, m.riskByScenario?.pending?.riskEn ?? toEn(m.riskByScenario?.pending?.risk || '')]);
+    const risk = (c.q2Analysis?.cards || []).flatMap((k) => k.points?.en || []);
+    return [pr.summary?.en, pr.hereditaryExplanation?.en, ...(pr.simpleSteps?.en || []), c.q2Analysis?.verdictBanner?.en, toEn(c.integrityAndProvenance?.uncertaintyNote?.en || ''),
+      ...fam, ...risk, ...(c.integrityAndProvenance?.sources || []).map((s) => toEn(s.status)), toEn(c.scienceAnalysis?.clinvar?.significance || '')].filter(Boolean);
+  };
+  const check = (c) => { const bad = enTexts(c).filter((t) => POLISH.test(t)); assert.deepEqual(bad, [], `polskie teksty w EN:\n${bad.join('\n')}`); };
+  test('AD (BRCA1)', () => check(applyLiveData(offline('Pacjentka, gen BRCA1 c.68_69del, heterozygota.'), small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]) }))));
+  test('AR nosiciel (CFTR heterozygota)', () => check(applyLiveData(offline('Gen CFTR c.1521_1523del, heterozygota.'), small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', [...CF, ['277180', 'Congenital bilateral absence of vas deferens', 'Autosomal recessive']]) }))));
+  test('AR chory (CFTR homozygota)', () => check(applyLiveData(offline('Gen CFTR c.1521_1523del, homozygota.'), small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', CF) }))));
+  test('złożona heterozygota w trans', () => check(applyLiveData(offline('CFTR c.1521_1523del oraz c.350G>A w trans.'), cfCompound())));
+  test('CNV z regionem ClinGen', () => check(applyLiveData(offline('Heterozygotyczna delecja arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1, tetralogia Fallota.'), {
+    kind: 'cnv', checkedAt: '2026-12-01 10:00', assembly: 'GRCh37', cnv: { chr: '22', start: 18900000, end: 21500000, isDup: false, sizeKb: 2600 },
+    genes: { GRCh37: ['TBX1', 'COMT'], GRCh38: ['TBX1'] }, clinvar: { count: 3, rows: [{ accession: 'VCV1', classification: 'Pathogenic', overlap: 0.9 }, { accession: 'VCV2', classification: 'Benign', overlap: 0.5 }] },
+    clingen: { genes: {}, regions: [{ id: 'ISCA-37446', name: '22q11.2 recurrent (DGS/VCFS) region', hi: 3, ts: 1, overlap: 95 }] }
+  })));
+});
