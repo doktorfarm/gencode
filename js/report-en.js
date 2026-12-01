@@ -3,7 +3,16 @@
  * Only phrases the app itself writes are listed; free text (the lab report, AI prose) is never machine-translated.
  * Order matters: longer / more specific patterns first. Text that is already English passes through unchanged.
  */
+const STILL_POLISH = /[ąćęłńśźżĄĆĘŁŃŚŹŻ]|\b(?:i|w|z|na|nie|jest|oraz|się|do|od|przy|dla|lub|że|obu|kopii|zmian\p{L}*|genu|geny|wynik\p{L}*|badani\p{L}*|rodzic\p{L}*|choroby|ryzyk\p{L}*|obejmując\p{L}*|wiek|dorosły)\b/iu;
+
 const RULES = [
+  // texts saved by earlier versions (until "Check databases" refreshes the case)
+  [/(\d+) nakładając\S* się CNV w ClinVar; najbliższy: ([^(]+)\(wzajemne pokrycie (\d+)%\)/g, '$1 overlapping CNVs in ClinVar; closest: $2(reciprocal overlap $3%)'],
+  [/^kolejne dziecko pary nosicieli \(oba geny\)$/, 'next child of a carrier couple (both genes)'],
+  [/^kolejne dziecko pary nosicieli$/, 'next child of a carrier couple'],
+  [/^każde dziecko nosiciela$/, 'each child of a carrier'],
+  [/^synowie nosicielki$/, 'sons of a carrier mother'],
+  [/^% ryzyka$/, '% risk'], [/^% synów$/, '% of sons'],
   // uncertainty / database notes
   [/Opis nie podaje genomu referencyjnego\./g, 'The report does not state the reference genome.'],
   [/Koordynaty pasują do genów z opisu \(([^)]*)\) w (GRCh3[78])/g, 'The coordinates match the genes named in the report ($1) in $2'],
@@ -138,6 +147,13 @@ export function toEn(text) {
   return t;
 }
 
+/** Translated text only when the translation is complete; otherwise the original (no Polish–English mixture). */
+export function toEnWhole(text) {
+  const t = String(text ?? '');
+  const en = toEn(t);
+  return en !== t && STILL_POLISH.test(en) ? t : en;
+}
+
 /** Pick the English value of a {pl, en} field; when English is missing or still the Polish text, translate the fixed phrases. */
 export function enOf(obj) {
   if (obj == null) return '';
@@ -160,7 +176,7 @@ export function startEnglishPass(isEnglish, root = document.body) {
       const t = node.textContent;
       if (!t || !/[^\x00-\x7F]|\b(?:nie|wynik|delecj|homozygot|heterozygot|krewn|Probant|Analiza|Laboratorium)\w*/i.test(t)) return;
       const en = toEn(t);
-      if (en !== t) node.textContent = en;
+      if (en !== t && !STILL_POLISH.test(en)) node.textContent = en;
       return;
     }
     if (node.nodeType === 1 && !node.matches(SKIP)) node.childNodes.forEach(fix);

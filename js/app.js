@@ -10,15 +10,15 @@
  */
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
-import { renderPedigreeSVG } from './pedigree.js?v=gencode18';
+import { renderPedigreeSVG } from './pedigree.js?v=gencode19';
 import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode26';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
-import { toEn, startEnglishPass } from './report-en.js?v=4';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=31';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=5';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=32';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=19';
+import { requestReview, reviewAvailable } from './review.js?v=20';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -1613,7 +1613,7 @@ class ClinicalGeneticsWorkspace {
         <h2 id="gc-evidence-title">${pl ? 'Podsumowanie dowodów' : 'Evidence summary'}</h2>
         <span class="gc-ev-when">${when}</span>
       </div>
-      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && live.checkedAt ? `<div class="gc-ev-muted">Report texts rewritten from the live database check are shown in Polish (the checked wording); labels and data are in English.</div>` : ''}
+      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && c.analysisSource === 'ai' ? `<div class="gc-ev-warn">The narrative of this report (patient text, information sheet, reasoning) was written by the AI in Polish and is shown as written; database data, labels and the family plan are in English.</div>` : ''}
       <div class="gc-ev-rows">${rows.join('')}</div>
       ${reviewHtml}
       <div class="gc-ev-actions">

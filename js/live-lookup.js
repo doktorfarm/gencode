@@ -14,7 +14,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
-import { toEn } from './report-en.js?v=4';
+import { toEn } from './report-en.js?v=5';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
