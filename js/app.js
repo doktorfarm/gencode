@@ -15,9 +15,9 @@ import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, ai
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=8';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=2';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=25';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=26';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=13';
+import { requestReview, reviewAvailable } from './review.js?v=14';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';

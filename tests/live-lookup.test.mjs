@@ -134,6 +134,14 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     assert.equal(c.scenario, 'AR_AFFECTED');
     assert.equal(c.carrierOnly, false);
   });
+  test('plakietka genu w karcie zgodna z dziedziczeniem (AR ≠ „AD”, AD = „AD”)', () => {
+    // SLC26A4 is not on the offline AR list, so the offline guess is "AD" — the live OMIM AR must replace it
+    const ar = applyLiveData(offline('Pacjent, gen SLC26A4 c.707T>C, homozygota.'), small('SLC26A4', 'c.707T>C', '7', ['Pendred syndrome'], { omim: omim('SLC26A4', [['274600', 'Pendred syndrome', 'Autosomal recessive']]) }));
+    assert.equal(offline('Pacjent, gen SLC26A4 c.707T>C, homozygota.').dashboardTelemetry.card1.badgeUnit, 'AD', 'warunek testu: zgadywanie offline daje AD');
+    assert.equal(ar.dashboardTelemetry.card1.badgeUnit, 'AR');
+    const ad = applyLiveData(offline('Pacjentka, gen BRCA1 c.68_69del, heterozygota.'), small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]) }));
+    assert.equal(ad.dashboardTelemetry.card1.badgeUnit, 'AD');
+  });
   test('CNV_AD: delecja 22q11.2 z regionem ClinGen HI 3', () => {
     const c = applyLiveData(offline('Heterozygotyczna delecja arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1, tetralogia Fallota.'), {
       kind: 'cnv', checkedAt: '2026-12-01 10:00', assembly: 'GRCh37', cnv: { chr: '22', start: 18900000, end: 21500000, isDup: false, sizeKb: 2600 },

@@ -1193,6 +1193,7 @@ function applyInheritance(c, live) {
       const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
       t.cond2 = { title: { pl: 'Ryzyko powtórzenia', en: 'Recurrence risk' }, sub: { pl: 'dziedziczenie niepotwierdzone', en: 'inheritance not confirmed' }, val: '—', unit: '', activeTick: 1 };
       t.gauge = { ...(t.gauge || {}), val: '—', unit: { pl: 'do ustalenia', en: 'to be determined' }, dashArray: '0 302' };
+      if (t.card1) t.card1.badgeUnit = '?';
     }
     return;
   }
@@ -1205,6 +1206,8 @@ function applyInheritance(c, live) {
   t.cond2 = { title: { pl: 'Ryzyko powtórzenia', en: 'Recurrence risk' }, sub: { pl: d ? d.sub : 'wymaga ustalenia rozpoznania', en: d ? d.sub : 'needs a diagnosis' }, val: d ? d.risk : '—', unit: d ? d.unit : '', activeTick: d && d.risk === '25' ? 4 : d && d.risk === '50' ? 6 : 1 };
   t.gauge = { ...(t.gauge || {}), val: d ? d.gauge : '—', unit: { pl: d ? `Ryzyko ${c.inheritanceClass}` : 'nieustalone', en: d ? `${c.inheritanceClass} risk` : 'undetermined' }, dashArray: d ? d.dash : '0 302' };
   t.widePill = { ...(t.widePill || {}), sub: { pl, en: c.inheritanceMode.en } };
+  // the gene card badge must say the same inheritance as the rest of the report
+  if (t.card1) t.card1.badgeUnit = c.inheritanceClass ? (c.inheritanceClass === 'DIGENIC' ? 'AR dig.' : c.inheritanceClass) : '?';
   t.condSubcount = { pl: `Dziedziczenie: ${d ? d.pl : 'nieustalone'} (OMIM)`, en: `Inheritance: ${d ? d.en : 'undetermined'} (OMIM)` };
   // texts generated earlier from the guessed model
   const srcName = c.inheritanceSource === 'clingen' ? 'ClinGen' : 'OMIM';
