@@ -4,7 +4,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
-import { proxyState } from './live-lookup.js?v=15';
+import { proxyState } from './live-lookup.js?v=17';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
@@ -20,7 +20,8 @@ function buildFacts(c) {
     variants: (sci.variants || []).map((x) => ({
       gene: x.gene, hgvsc: x.hgvsc, hgvsp: x.hgvsp, transcript: x.transcript, genomicGRCh38: x.vcf, consequence: x.consequence,
       clinvar: x.clinvar ? { accession: x.clinvar.accession, classification: x.clinvar.classification, stars: x.clinvar.stars } : 'nie znaleziono w ClinVar',
-      gnomadAF: x.gnomadAF || null, gnomadHomozygotes: x.hom
+      gnomadAF: x.gnomadAF || null, gnomadHomozygotes: x.hom,
+      hgvsCheckVariantValidator: x.hgvsCheck ? { status: x.hgvsCheck.status, normalized: x.hgvsCheck.normalized, predictedProtein: x.hgvsCheck.protein, proteinInReport: x.hgvsCheck.labProtein, proteinMismatch: x.hgvsCheck.proteinMismatch, problem: x.hgvsCheck.reason } : null
     })),
     cnv: live.kind === 'cnv'
       ? {

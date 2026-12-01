@@ -40,6 +40,7 @@ export function proxyState() {
 }
 const GNOMAD = 'https://gnomad.broadinstitute.org/api';
 const MONARCH = 'https://api-v3.monarchinitiative.org/v3/api';
+const VARIANT_VALIDATOR = 'https://rest.variantvalidator.org/VariantValidator/variantvalidator';
 
 async function getJson(url, opts = {}, timeoutMs = 15000, attempt = 0) {
   const ctl = new AbortController();
@@ -151,7 +152,8 @@ function parseTarget(c) {
     if (nm0 && nms[nms.length - 1].index < best) nm0 = '';
     return { gene: g0, nm: nm0 };
   };
-  const variants = found.slice(0, 4).map((f) => ({ hgvsC: f.n, ...contextAt(f.at) }));
+  const labPAt = (at) => (at < 0 ? '' : (raw.slice(at, at + 90).match(/p\.\(?[A-Z][a-z]{2}\d+[A-Za-z*=]*\d*\)?/) || [''])[0]);
+  const variants = found.slice(0, 4).map((f) => ({ hgvsC: f.n, ...contextAt(f.at), labP: labPAt(f.at) || (found.length === 1 ? String(v.hgvs_p || '') : '') }));
   // a later variant with no gene of its own inherits the previous one ("CFTR c.1521_1523del oraz c.350G>A")
   for (let i = 1; i < variants.length; i++) if (!variants[i].gene && !variants[i].nm && variants[i - 1].gene && found[i].at > found[i - 1].at && found[i].at - found[i - 1].at < 120) variants[i].gene = variants[i - 1].gene;
   const hgvsNorm = variants[0]?.hgvsC;
@@ -288,11 +290,66 @@ function predictorEvidence(p) {
   return rows;
 }
 
+/** VariantValidator when it answered; otherwise Ensembl VEP's own reference check (fast, always available). */
+function combineChecks(vv, out) {
+  const vepMismatch = /does not match reference allele/i.test(out.vepError || '');
+  if (vv && vv.status !== 'error') return vv;
+  if (vepMismatch) {
+    const m = String(out.vepError).match(/\((\w+)\) does not match reference allele given by HGVS notation .*?\((\w+)\)/);
+    return { status: 'invalid', input: out.query, reason: m ? `zasada referencyjna to ${m[1]}, a w zapisie podano ${m[2]}` : 'zasada referencyjna nie zgadza się z zapisem', source: 'Ensembl VEP' };
+  }
+  if (out.vep) {
+    const c = (out.vep.hgvsc || '').split(':')[1];
+    return { status: 'valid', input: out.query, normalized: `${out.vep.transcript || out.query.split(':')[0]}:${c || out.query.split(':')[1]}`, protein: out.vep.hgvsp || '', partial: true, source: 'Ensembl VEP (VariantValidator nie odpowiedział)' };
+  }
+  return vv || { status: 'error', input: out.query, reason: 'brak odpowiedzi' };
+}
+
+const labProteinFor = (t) => (t.labP && /^p\./.test(t.labP) ? t.labP : '');
+
+/* ---------------- HGVS check (VariantValidator, no key) ----------------
+ * Confirms that the c. notation exists on the transcript and matches the reference sequence, normalises it
+ * (3' rule, redundant bases) and predicts the protein change. A reference mismatch usually means a typo / OCR error.
+ */
+async function validateHgvs(query, labProtein) {
+  const url = `${VARIANT_VALIDATOR}/GRCh38/${encodeURIComponent(query)}/mane_select?content-type=application/json`;
+  try {
+    const j = await getJson(url, {}, 12000); // the public server is sometimes very slow — VEP covers the basics
+    const entry = Object.entries(j || {}).find(([k, v]) => v && typeof v === 'object' && v.hgvs_transcript_variant);
+    const warnAll = Object.values(j || {}).flatMap((v) => (v && Array.isArray(v.validation_warnings) ? v.validation_warnings : []));
+    const meaningful = warnAll.filter((w) => !/^Lovd/i.test(w) && !/InvalidReferenceError: HGVS variant nomenclature does not allow the use of a gene symbol/.test(w));
+    if (!entry) {
+      const mismatch = meaningful.find((w) => /ReferenceMismatch|does not agree with reference/i.test(w));
+      return { status: 'invalid', input: query, reason: (mismatch || meaningful[0] || 'nie rozpoznano zapisu').replace(/^\w+Error:\s*/, '').slice(0, 300) };
+    }
+    const v = entry[1];
+    const normalized = v.hgvs_transcript_variant;
+    const protein = v.hgvs_predicted_protein_consequence?.tlr || '';
+    const corrected = meaningful.some((w) => /automapped|Removing redundant|normali[sz]ed/i.test(w)) || normalized.split(':')[1] !== query.split(':')[1];
+    // does the protein change written in the report agree with the predicted one?
+    const pOf = (t) => String(t || '').replace(/^.*?p\./, 'p.').replace(/[()]/g, '').replace(/\*/g, 'Ter').replace(/fsTer\d+$/, 'fs').replace(/fs\d*$/, 'fs').trim();
+    const proteinMismatch = labProtein && protein && /^p\./.test(labProtein) ? pOf(labProtein) !== pOf(protein) : false;
+    return {
+      status: corrected ? 'corrected' : 'valid',
+      input: query,
+      normalized,
+      gene: v.gene_symbol || '',
+      protein,
+      labProtein: labProtein || '',
+      proteinMismatch,
+      notes: meaningful.filter((w) => !/^VariantSyntaxError: Removing redundant/.test(w)).map((w) => w.replace(/^\w+Error:\s*/, '').slice(0, 200)).slice(0, 3)
+    };
+  } catch (e) {
+    return { status: 'error', input: query, reason: String(e.message || e) };
+  }
+}
+
 /* ---------------- small variant ---------------- */
 async function lookupSmallVariant(t, progress, geneOverride) {
   const gene = geneOverride || t.gene || t.genes[0];
   const out = { kind: 'small', query: `${(!geneOverride && t.nm) || gene}:${t.hgvsC}` };
-  progress('Ensembl VEP');
+  progress('Ensembl VEP + VariantValidator');
+  const vvPromise = validateHgvs(out.query, labProteinFor(t));
   const vepUrl = `${ENS38}/vep/human/hgvs/${encodeURIComponent(out.query)}?content-type=application/json&vcf_string=1&af_gnomade=1&af_gnomadg=1&mane=1&hgvs=1&pick=1&AlphaMissense=1&REVEL=1&CADD=1&SpliceAI=1`;
   let vep;
   try {
@@ -330,7 +387,8 @@ async function lookupSmallVariant(t, progress, geneOverride) {
   // + a gene/notation search. Only a record whose own HGVS equals the variant is accepted.
   progress('ClinVar');
   try {
-    const cForms = [...new Set([t.hgvsC, (out.vep?.hgvsc || '').split(':')[1]].filter(Boolean).map((x) => x.replace(/(del|dup)[ACGT]+$/i, '$1')))];
+    out.hgvsCheck = combineChecks(await vvPromise, out);
+    const cForms = [...new Set([t.hgvsC, (out.vep?.hgvsc || '').split(':')[1], out.hgvsCheck?.normalized ? out.hgvsCheck.normalized.split(':')[1] : ''].filter(Boolean).map((x) => x.replace(/(del|dup)[ACGT]+$/i, '$1')))];
     const ids = new Set((out.vep?.vcvs || []).map((a) => String(+a.replace(/^VCV/, ''))).slice(0, 25));
     const gene0 = out.vep?.gene || gene;
     if (gene0) for (const id of (await clinvarSearch(`${gene0}[gene] AND "${cForms[0]}"`, 20)).ids) ids.add(id);
@@ -367,6 +425,7 @@ async function lookupSmallVariant(t, progress, geneOverride) {
       out.gnomadError = String(e.message || e);
     }
   }
+  if (!out.hgvsCheck) out.hgvsCheck = combineChecks(await vvPromise, out);
   return out;
 }
 
@@ -1083,8 +1142,30 @@ export function applyLiveData(c, live) {
       gnomadAF: r.gnomad ? (r.gnomad.found ? fmtAf(r.gnomad.af) : 'nieobecny') : '',
       hom: r.gnomad?.found ? r.gnomad.hom : null,
       ambiguous: !!r.geneAmbiguous,
-      error: r.vepError || ''
+      error: r.vepError || '',
+      hgvsCheck: r.hgvsCheck || null
     }));
+    // HGVS notation check (VariantValidator) for every variant
+    for (const r of all) {
+      const h = r.hgvsCheck;
+      if (!h) continue;
+      const label = r.query;
+      if (h.status === 'invalid') {
+        notes.push(`UWAGA: zapis ${label} nie zgadza się z sekwencją referencyjną (${h.reason}). Najczęściej to literówka lub błąd odczytu — porównaj z oryginałem wyniku; dane z baz dla tego zapisu mogą dotyczyć innego wariantu.`);
+        sources.push({ db: 'VariantValidator', version: 'GRCh38', id: label, status: `Błędny zapis — ${h.reason}` });
+      } else if (h.status === 'corrected') {
+        notes.push(`Zapis ${label} znormalizowano do ${h.normalized} (zasady HGVS).`);
+        sources.push({ db: 'VariantValidator', version: 'GRCh38', id: h.normalized, status: `Poprawiony zapis (było: ${label.split(':')[1]}) • ${h.protein || ''}` });
+      } else if (h.status === 'valid') {
+        sources.push({ db: 'VariantValidator', version: 'GRCh38', id: h.normalized, status: `Zapis poprawny • ${h.protein || ''} • sprawdzono ${when}` });
+      } else {
+        sources.push({ db: 'VariantValidator', version: '—', id: label, status: 'Nie sprawdzono (błąd połączenia)' });
+      }
+      if (h.proteinMismatch) {
+        notes.push(`Zapis białkowy w wyniku (${h.labProtein}) różni się od przewidywanego dla ${h.normalized} (${h.protein}) — sprawdź oryginał wyniku.`);
+      }
+    }
+    c.hgvsInvalid = all.some((r) => r.hgvsCheck?.status === 'invalid');
     for (const r of live.others || []) {
       sources.push({ db: 'Ensembl VEP', version: 'wariant dodatkowy', id: r.vep?.vcf || r.query, status: r.vep ? `${r.query} • sprawdzono ${when}` : `Nie rozpoznano ${r.query}` });
       sources.push({ db: 'ClinVar', version: 'wariant dodatkowy', id: r.clinvar?.accession || r.query, status: r.clinvar ? `${r.clinvar.classification} • sprawdzono ${when}` : `Nie znaleziono — sprawdzono ${when}` });

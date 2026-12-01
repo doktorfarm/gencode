@@ -750,3 +750,9 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 .gc-rev-list li.gc-rv-bad { border-left-color: #ef4444; background: none; color: inherit; }
 .gc-rev-list li.gc-rv-warn { border-left-color: #f59e0b; background: none; color: inherit; }
 .gc-rev-list li.gc-rv-low { border-left-color: #cbd5e1; }
+
+/* VariantValidator badges */
+.gc-vv { font-size: 0.76rem; margin-top: 3px; font-weight: 600; }
+.gc-vv-ok { color: #15803d; }
+.gc-vv-warn { color: #b45309; }
+.gc-vv-bad { color: #b91c1c; background: #fef2f2; border-radius: 6px; padding: 3px 6px; }

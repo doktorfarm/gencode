@@ -15,9 +15,9 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=15';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=17';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
-import { requestReview, reviewAvailable } from './review.js?v=4';
+import { requestReview, reviewAvailable } from './review.js?v=5';
 import { redactImage } from './image-redact.js?v=3';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -1352,11 +1352,22 @@ class ClinicalGeneticsWorkspace {
     const rows = [];
     const row = (label, html, k) => rows.push(`<div class="gc-ev-row"><div class="gc-ev-k">${label}</div><div class="gc-ev-v">${html}</div><div class="gc-ev-s">${tag(k)}</div></div>`);
 
+    // HGVS check (VariantValidator)
+    const vvBadge = (h) => {
+      if (!h) return '';
+      if (h.status === 'valid') return `<div class="gc-vv gc-vv-ok">✓ ${pl ? 'zapis zgodny z sekwencją referencyjną' : 'matches reference'} (${esc(h.source || 'VariantValidator')})${h.protein ? ` • ${esc(String(h.protein).split(':').pop())}` : ''}</div>`;
+      if (h.status === 'corrected') return `<div class="gc-vv gc-vv-warn">⚠ ${pl ? 'zapis znormalizowany' : 'normalised'}: ${esc(h.input.split(':').pop())} → <b>${esc(h.normalized.split(':').pop())}</b>${h.protein ? ` • ${esc(h.protein.split(':').pop())}` : ''}</div>`;
+      if (h.status === 'invalid') return `<div class="gc-vv gc-vv-bad">✗ ${pl ? 'błędny zapis — nie zgadza się z sekwencją referencyjną' : 'invalid notation'}: ${esc(h.reason)} (${esc(h.source || 'VariantValidator')}). ${pl ? 'Porównaj z oryginałem wyniku (literówka / OCR); dane z baz mogą dotyczyć innego wariantu.' : 'Check the original report.'}</div>`;
+      return `<div class="gc-ev-muted">${pl ? 'VariantValidator: nie sprawdzono' : 'VariantValidator: not checked'}</div>`;
+    };
+    const vvP = (h) => (h && h.proteinMismatch ? `<div class="gc-vv gc-vv-warn">⚠ ${pl ? 'białko w wyniku' : 'protein in report'} ${esc(h.labProtein)} ≠ ${pl ? 'przewidywane' : 'predicted'} ${esc(h.protein.split(':').pop())}</div>` : '');
+    const vvList = Array.isArray(sci.variants) ? sci.variants : [];
+
     // Variant
     const placeholder = (x) => !x || x === '—' || /^Gen \/ Locus$|nieodczytany|Wariant z opisu/i.test(x);
     const varTxt = [v.gene, v.hgvs_c, v.hgvs_p].filter((x) => !placeholder(x)).join(' ') || (pl ? 'nie znaleziono wariantu w opisie' : 'no variant found in the text');
     const where = [v.transcript && v.transcript !== '—' ? v.transcript : '', v.genomic_grch38 && v.genomic_grch38 !== '—' ? v.genomic_grch38 : ''].filter(Boolean).join(' • ');
-    row(pl ? 'Wariant' : 'Variant', `<b>${esc(varTxt || '—')}</b>${v.germlineLikelihood ? ` <span class="gc-ev-muted">• ${esc(v.germlineLikelihood)}</span>` : ''}${where ? `<div class="gc-ev-muted">${esc(where)}${checked && live.vep ? ` ${tag('db')}` : ''}</div>` : ''}`, fromText);
+    row(pl ? 'Wariant' : 'Variant', `<b>${esc(varTxt || '—')}</b>${v.germlineLikelihood ? ` <span class="gc-ev-muted">• ${esc(v.germlineLikelihood)}</span>` : ''}${where ? `<div class="gc-ev-muted">${esc(where)}${checked && live.vep ? ` ${tag('db')}` : ''}</div>` : ''}${vvBadge(vvList[0]?.hgvsCheck)}${vvP(vvList[0]?.hgvsCheck)}`, vvList[0]?.hgvsCheck?.status === 'invalid' ? 'none' : fromText);
 
     // ClinVar
     const cv = sci.clinvar || {};
@@ -1376,7 +1387,8 @@ class ClinicalGeneticsWorkspace {
           `<b>${esc([x.gene, x.hgvsc, x.hgvsp].filter(Boolean).join(' '))}</b>${x.error ? ` <span class="gc-ev-muted">(${pl ? 'nie rozpoznano w VEP' : 'not recognised by VEP'})</span>` : ''}` +
             `<div>ClinVar: ${x.clinvar ? `<b>${esc(x.clinvar.classification)}</b> ${'★'.repeat(x.clinvar.stars || 0)} ${xId}` : `<span class="gc-ev-muted">${pl ? 'nie znaleziono' : 'not found'}</span>`}` +
             `${x.gnomadAF ? ` · gnomAD: <b>${esc(x.gnomadAF)}</b>${x.hom ? ` (${pl ? 'homozygoty' : 'homozygotes'}: ${x.hom})` : ''}` : ''}</div>` +
-            (x.ambiguous ? `<div class="gc-ev-warn">${pl ? 'gen niejasny — sprawdź w wyniku' : 'gene unclear — check the report'}</div>` : ''),
+            (x.ambiguous ? `<div class="gc-ev-warn">${pl ? 'gen niejasny — sprawdź w wyniku' : 'gene unclear — check the report'}</div>` : '') +
+            vvBadge(x.hgvsCheck) + vvP(x.hgvsCheck),
           x.clinvar || x.vcf ? 'db' : fromText
         );
       }
