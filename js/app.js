@@ -17,7 +17,7 @@ import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
 import { liveLookup, applyLiveData } from './live-lookup.js?v=22';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
-import { requestReview, reviewAvailable } from './review.js?v=9';
+import { requestReview, reviewAvailable } from './review.js?v=10';
 import { redactImage } from './image-redact.js?v=3';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -820,10 +820,7 @@ class ClinicalGeneticsWorkspace {
       const sourceText = rawText || this.pendingOcrText || '';
       if (sourceText && !analyzedCase.rawText?.pl) analyzedCase.rawText = { pl: sourceText, en: sourceText };
       await this.runLiveLookup(analyzedCase, runBtnLabel);
-      if (analyzedCase.analysisSource === 'ai' && (await reviewAvailable())) {
-        if (runBtnLabel) runBtnLabel.textContent = this.lang === 'pl' ? 'Panel recenzentów Claude Opus 5.5… (do 1–2 min)' : 'Review panel: Claude Opus 5.5… (up to 1–2 min)';
-        analyzedCase.review = await requestReview(analyzedCase);
-      }
+      // the reviewer panel is paid per use — it runs only from its button in the evidence card
       this.closeCaseModal();
       this.uploadedImageBase64 = null;
       this.uploadedImageMimeType = null;
@@ -1468,9 +1465,10 @@ class ClinicalGeneticsWorkspace {
       const order = { wysoka: 0, srednia: 1, niska: 2 };
       const issuesHtml = (list) => (list.length ? `<ul class="gc-rev-list">${[...list].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3)).map((i) => `<li class="gc-rv-${S[i.severity] || 'low'}"><b>${esc(i.where)}</b>: ${esc(i.claim)}<div class="gc-ev-muted">${pl ? 'Fakty' : 'Facts'}: ${esc(i.evidence)}</div><div>${pl ? 'Poprawka' : 'Fix'}: ${esc(i.fix)}</div></li>`).join('')}</ul>` : '');
       const verdictChip = (v) => { const x = VV[v] || [esc(v || '—'), 'warn']; return `<span class="gc-rev-verdict gc-rv-${x[1]}">${x[0]}</span>`; };
-      const meta = `<span class="gc-ev-muted">${esc(rv.at || '')}${rv.cached ? (pl ? ' • z pamięci' : ' • cached') : ''}${rv.stale ? (pl ? ' • nieaktualna — bazy sprawdzono ponownie' : ' • stale') : ''}</span>`;
+      const meta = `<span class="gc-ev-muted">${esc(rv.at || '')}${rv.cached ? (pl ? ' • z pamięci (bez opłaty)' : ' • cached (free)') : rv.costUsd ? ` • ${pl ? 'koszt ok.' : 'cost approx.'} ${rv.costUsd.toFixed(2)} USD` : ''}${rv.stale ? (pl ? ' • nieaktualna — bazy sprawdzono ponownie' : ' • stale') : ''}</span>`;
+      const ERR = { no_credits: pl ? 'brak środków na koncie Anthropic — doładuj w console.anthropic.com → Billing' : 'no Anthropic credits', bad_key: pl ? 'nieprawidłowy klucz Anthropic' : 'invalid Anthropic key', rate_limited: pl ? 'limit zapytań — spróbuj za chwilę' : 'rate limited', overloaded: pl ? 'Anthropic chwilowo przeciążony — spróbuj za chwilę' : 'overloaded' };
       const body = Array.isArray(rv.panel)
-        ? rv.panel.map((p) => `<details class="gc-rev-role" ${p.verdict && p.verdict !== 'zgodny' ? 'open' : ''}><summary><b>${esc(p.name)}</b> ${p.error ? `<span class="gc-ev-warn">${pl ? 'błąd' : 'error'} (${esc(p.error)})</span>` : `${verdictChip(p.verdict)} <span class="gc-ev-muted">${p.issues.length} ${pl ? 'uwag' : 'issues'}</span>`}</summary>${p.error ? '' : `<div>${esc(p.summary)}</div>${issuesHtml(p.issues)}`}</details>`).join('')
+        ? rv.panel.map((p) => `<details class="gc-rev-role" ${p.verdict && p.verdict !== 'zgodny' ? 'open' : ''}><summary><b>${esc(p.name)}</b> ${p.error ? `<span class="gc-ev-warn">${esc(ERR[p.error] || `${pl ? 'błąd' : 'error'} (${p.error})`)}</span>` : `${verdictChip(p.verdict)} <span class="gc-ev-muted">${p.issues.length} ${pl ? 'uwag' : 'issues'}</span>`}</summary>${p.error ? '' : `<div>${esc(p.summary)}</div>${issuesHtml(p.issues)}`}</details>`).join('')
         : `<div>${esc(rv.summary)}</div>${issuesHtml(rv.issues || [])}`;
       reviewHtml = `<div class="gc-rev">
         <div class="gc-rev-head"><b>${Array.isArray(rv.panel) ? (pl ? 'Panel recenzentów' : 'Review panel') : (pl ? 'Recenzja' : 'Review')}: Claude Opus 5.5</b> ${verdictChip(rv.verdict)} ${meta}</div>
@@ -1492,7 +1490,7 @@ class ClinicalGeneticsWorkspace {
       <div class="gc-ev-rows">${rows.join('')}</div>
       ${reviewHtml}
       <div class="gc-ev-actions">
-        ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')}</button>` : ''}
+        ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review" title="${pl ? 'Trzech recenzentów AI (płatne, ok. 0,10–0,30 USD za przypadek; powtórka tego samego raportu bez opłaty)' : 'Three AI reviewers (paid, ~0.10–0.30 USD per case)'}">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')} <span class="gc-ev-muted">~0,10–0,30 USD</span></button>` : ''}
         <button type="button" class="btn-outline-pill" data-ev="details">${pl ? 'Szczegóły dowodów (Poziom 3) ↓' : 'Evidence details (Level 3) ↓'}</button>
         ${CASES_DATA[c.id] ? '' : `<button type="button" class="btn-outline-pill" data-ev="recheck">🔄 ${pl ? 'Sprawdź w bazach' : 'Check databases'}</button>`}
       </div>`;

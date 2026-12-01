@@ -6,6 +6,7 @@
  *   OMIM_API_KEY   – required for /omim   (https://omim.org/api)
  *   NCBI_API_KEY   – optional for /ncbi   (https://www.ncbi.nlm.nih.gov/account/ → API Key Management)
  *   ANTHROPIC_API_KEY – optional for /review (https://console.anthropic.com → API Keys) — Claude Opus 5.5 as reviewer
+ *   REVIEW_EFFORT     – optional plain variable: low | medium (default) | high — reviewer thinking depth vs cost
  * Optional plain variable:
  *   ALLOWED_ORIGINS – comma-separated list added to the defaults (https://doktorfarm.github.io, https://gencode.pages.dev)
  *
@@ -139,13 +140,18 @@ async function runReview(env, ctx, payload, role) {
       model: REVIEW_MODEL,
       max_tokens: 16000,
       fallbacks: 'default', // if the model declines on a safety classifier, the API reruns on a fallback model
-      output_config: { effort: 'high', format: { type: 'json_schema', schema: REVIEW_SCHEMA } },
+      // effort "medium" (default on Opus 5.5): ~2–3× cheaper than "high"; enough for checking a report against facts
+      output_config: { effort: env.REVIEW_EFFORT || 'medium', format: { type: 'json_schema', schema: REVIEW_SCHEMA } },
       system,
       messages: [{ role: 'user', content: `Zrecenzuj raport. Dane wejściowe (JSON):\n${payload}` }]
     })
   });
   const j = await r.json().catch(() => null);
-  if (!r.ok || !j) return { status: 502, body: { error: 'anthropic_upstream', status: r.status, type: j?.error?.type || '' } };
+  if (!r.ok || !j) {
+    const msg = String(j?.error?.message || '');
+    const code = /credit balance|billing|purchase credits/i.test(msg) ? 'no_credits' : r.status === 401 ? 'bad_key' : r.status === 429 ? 'rate_limited' : r.status === 529 || r.status >= 500 ? 'overloaded' : 'anthropic_upstream';
+    return { status: 502, body: { error: code, status: r.status, type: j?.error?.type || '', message: msg.slice(0, 160) } };
+  }
   if (j.stop_reason === 'refusal') return { status: 422, body: { error: 'refusal', category: j.stop_details?.category || null } };
   if (j.stop_reason === 'max_tokens') return { status: 502, body: { error: 'truncated' } };
   const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
@@ -177,7 +183,7 @@ async function handleReview(request, env, ctx) {
   // panel: { roles: ['kliniczny','laboratoryjny','pacjent'] } → three reviews in parallel
   if (Array.isArray(input.roles) && input.roles.length) {
     const roles = [...new Set(input.roles.filter((r) => REVIEW_ROLES[r]))].slice(0, 3);
-    const results = await Promise.all(roles.map((role) => runReview(env, ctx, payload, role).then((o) => ({ role, name: REVIEW_ROLES[role].name, ...(o.status === 200 ? o.body : { error: o.body.error || 'failed', status: o.body.status }) }))));
+    const results = await Promise.all(roles.map((role) => runReview(env, ctx, payload, role).then((o) => ({ role, name: REVIEW_ROLES[role].name, ...(o.status === 200 ? o.body : { error: o.body.error || 'failed', status: o.body.status, message: o.body.message || '' }) }))));
     return { status: 200, body: { panel: results, model: REVIEW_MODEL } };
   }
   return runReview(env, ctx, payload, null);

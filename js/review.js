@@ -83,8 +83,11 @@ const shape = (j) => ({
   verdict: j.verdict,
   summary: String(j.summary || ''),
   issues: (Array.isArray(j.issues) ? j.issues.slice(0, 20) : []).map((i) => ({ severity: i.severity, where: String(i.where || ''), claim: String(i.claim || ''), evidence: String(i.evidence || ''), fix: String(i.fix || '') })),
-  cached: !!j.cached
+  cached: !!j.cached,
+  usage: j.usage && !j.cached ? { input: +j.usage.input || 0, output: +j.usage.output || 0 } : { input: 0, output: 0 }
 });
+// Claude Opus 5.5: $4 / 1M input, $20 / 1M output (thinking tokens are billed as output)
+const costUsd = (u) => (u.input * 4 + u.output * 20) / 1e6;
 
 /** Panel of three Claude Opus 5.5 reviewers (clinical geneticist, laboratory, patient communication). */
 export async function requestReview(c) {
@@ -98,7 +101,7 @@ export async function requestReview(c) {
     if (!r.ok) return { error: j.error || `http_${r.status}` };
     const at = new Date().toISOString().slice(0, 16).replace('T', ' ');
     if (!Array.isArray(j.panel)) return { ...shape(j), model: j.model || 'claude-opus-5-5', at }; // older worker: single reviewer
-    const panel = j.panel.map((p) => (p.error ? { role: p.role, name: p.name, error: p.error } : { role: p.role, name: p.name, ...shape(p) }));
+    const panel = j.panel.map((p) => (p.error ? { role: p.role, name: p.name, error: p.error, message: String(p.message || '').slice(0, 160) } : { role: p.role, name: p.name, ...shape(p) }));
     const ok = panel.filter((p) => !p.error);
     const worst = ok.reduce((w, p) => (SEV[p.verdict] > SEV[w] ? p.verdict : w), 'zgodny');
     return {
@@ -108,6 +111,7 @@ export async function requestReview(c) {
       issues: ok.flatMap((p) => p.issues.map((i) => ({ ...i, role: p.name }))),
       model: j.model || 'claude-opus-5-5',
       cached: ok.length > 0 && ok.every((p) => p.cached),
+      costUsd: Math.round(ok.reduce((sum, p) => sum + costUsd(p.usage), 0) * 1000) / 1000,
       at
     };
   } catch (e) {

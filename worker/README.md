@@ -29,8 +29,10 @@ Aplikacja jest już przygotowana: gdy worker zacznie działać pod adresem
 ## 2b. Klucz Anthropic — recenzent Claude Opus 5.5 (opcjonalnie)
 
 1. **https://console.anthropic.com** → zaloguj się → *Settings → API Keys → Create Key* (nazwa np. `gencode-review`).
-2. *Settings → Billing*: doładuj konto. Jedna recenzja to ok. 5 tys. tokenów wejścia i do kilku tysięcy wyjścia
-   (Claude Opus 5.5: $4 / $20 za milion tokenów) — zwykle kilka groszy. Identyczne raporty są brane z pamięci (30 dni), bez opłaty.
+2. *Settings → Billing*: doładuj konto. Koszt (Claude Opus 5.5: $4 / $20 za milion tokenów; tokeny „myślenia” liczą się
+   jak wyjście): panel trzech recenzentów to ok. **0,10–0,30 USD za przypadek** przy domyślnym `REVIEW_EFFORT=medium`
+   (przy `high` ok. 2–3× więcej). Koszt każdej recenzji jest pokazany w raporcie. Ponowna recenzja identycznego
+   raportu jest brana z pamięci (30 dni), bez opłaty.
 3. W *Settings → Limits* ustaw miesięczny limit wydatków (np. $10), żeby nic Cię nie zaskoczyło.
 4. **Nie wklejaj klucza nigdzie poza Cloudflare** (ani do czatu, ani do kodu).
 
@@ -60,8 +62,9 @@ https://gencode-omim.krzysztofgolacki.workers.dev/health
 Powinno pokazać np. `{"omim":true,"ncbi":true,"review":true,"allowed":false}` — `true` przy każdym dodanym kluczu
 (`allowed` dotyczy strony, z której pytasz; otwarte bezpośrednio w przeglądarce będzie `false`, to normalne).
 
-Recenzja: przy analizie **z kodem AI** uruchamia się sama po sprawdzeniu baz; dla każdego przypadku jest też przycisk
-**„🔍 Recenzja Claude Opus 5.5”** w karcie „Podsumowanie dowodów”.
+Recenzja uruchamia się **tylko przyciskiem** **„🔍 Panel recenzentów: Claude Opus 5.5”** w karcie „Podsumowanie dowodów”
+(trzy role: genetyk kliniczny, diagnosta laboratoryjny, komunikacja z pacjentem). Poziom myślenia można zmienić zmienną
+`REVIEW_EFFORT` (zwykła zmienna, nie sekret): `low` | `medium` | `high`.
 
 Potem w GenCode dodaj przypadek — w raporcie (Widok Badawczy, Poziom 3) przy chorobach z OMIM pojawi się
 rozwijane **„Opis kliniczny OMIM”**, a dziedziczenie będzie oznaczone „(OMIM)”.
