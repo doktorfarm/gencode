@@ -11,7 +11,7 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode18';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode19';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
@@ -760,7 +760,7 @@ class ClinicalGeneticsWorkspace {
 
   aiErrorMessage(err) {
     const dict = UI_TRANSLATIONS[this.lang];
-    const map = { bad_code: dict.ai_err_bad_code, limit: dict.ai_err_limit, network: dict.ai_err_network, image: dict.ai_err_image, busy: dict.ai_err_busy, bad_output: dict.ai_err_bad_output };
+    const map = { bad_code: dict.ai_err_bad_code, limit: dict.ai_err_limit, network: dict.ai_err_network, image: dict.ai_err_image, busy: dict.ai_err_busy, bad_output: dict.ai_err_bad_output, truncated: dict.ai_err_bad_output, empty_output: dict.ai_err_bad_output };
     return (map[err.code] || dict.ai_err_upstream).replace('{n}', 0).replace('{m}', err.limit ?? '');
   }
 
@@ -822,7 +822,7 @@ class ClinicalGeneticsWorkspace {
       } catch (aiErr) {
         // AI failed for a reason that is not the user's (bad answer, overload, network, daily limit):
         // when there is text, still give a report — local rules + the live database check.
-        const recoverable = aiErr instanceof AiProxyError && ['upstream', 'bad_output', 'busy', 'network', 'limit', 'overloaded', 'timeout'].includes(aiErr.code);
+        const recoverable = aiErr instanceof AiProxyError && ['upstream', 'bad_output', 'truncated', 'empty_output', 'blocked', 'busy', 'network', 'limit', 'overloaded', 'timeout'].includes(aiErr.code);
         if (!recoverable || !sourceText.trim()) throw aiErr;
         console.warn('GenCode AI failed, falling back to local analysis:', aiErr.code);
         aiFallback = aiErr.code;

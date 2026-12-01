@@ -115,10 +115,20 @@ async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }
   }
   if (!meta || meta.error) throw new AiProxyError((meta && meta.error) || 'upstream', { remaining: meta && meta.remaining });
   const parsed = parseModelJson(out);
-  if (!parsed) {
-    // keep a short excerpt for diagnosis (no patient data is logged beyond what the model wrote)
-    console.warn('GenCode AI: unreadable model output', { length: out.length, start: out.slice(0, 200), end: out.slice(-200) });
-    throw new AiProxyError('bad_output', { remaining: meta.remaining, outputLength: out.length });
+  // a cut-off answer is accepted only when the core of the report (variant + clinical conclusion) arrived
+  const usable = parsed && parsed.variant && parsed.q2Analysis;
+  if (!parsed || (meta.truncated && !usable)) {
+    // length and stop reason only: the model text may contain case details, so it is not logged
+    console.warn('GenCode AI: unusable model output', { length: out.length, finishReason: meta.finishReason || null });
+    throw new AiProxyError(meta.truncated ? 'truncated' : 'bad_output', { remaining: meta.remaining, outputLength: out.length });
+  }
+  if (meta.truncated) {
+    const ip = (parsed.integrityAndProvenance ||= {});
+    const prev = ip.uncertaintyNote || {};
+    ip.uncertaintyNote = {
+      pl: `Odpowiedź AI została ucięta (limit długości) — część opisu może być niepełna. ${typeof prev === 'object' ? prev.pl || '' : prev}`.trim(),
+      en: `The AI answer was cut off (length limit) — part of the write-up may be incomplete. ${typeof prev === 'object' ? prev.en || '' : prev}`.trim()
+    };
   }
   fillEnglish(parsed);
   parsed.rawText = { pl: text || '', en: text || '' };

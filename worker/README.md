@@ -79,3 +79,24 @@ rozwijane **„Opis kliniczny OMIM”**, a dziedziczenie będzie oznaczone „(O
   i będzie pytał NCBI bezpośrednio — ClinVar dalej działa, brakuje tylko opisu klinicznego OMIM.
 - Do OMIM trafiają wyłącznie numery MIM chorób, do NCBI — nazwy genów i zapisy wariantów. Żadnych danych pacjenta.
 - Odpowiedzi są zapamiętywane na 7 dni (OMIM) i 1 dzień (NCBI), żeby nie przekraczać limitów.
+
+---
+
+# Worker `gencode-ai` — analiza AI (Gemini)
+
+Kod: [`worker/gencode-ai.js`](./gencode-ai.js) — kopia tego, co działa w Cloudflare (pod adresem
+`https://gencode-ai.krzysztofgolacki.workers.dev`). Po każdej zmianie w Cloudflare zaktualizuj ten plik
+(albo odwrotnie: zmieniaj tutaj i wklejaj do Cloudflare).
+
+| Ustawienie | Typ | Opis |
+|---|---|---|
+| `GEMINI_API_KEY` | Secret | klucz z Google AI Studio |
+| `ACCESS_CODES` | Secret | kody dostępu, po przecinku — **tylko tutaj**, nigdy w kodzie ani w repozytorium |
+| `USAGE` | KV | liczniki dziennych analiz |
+| `DAILY_LIMIT` / `GLOBAL_DAILY_LIMIT` | zmienna | limit na kod / na wszystkich (domyślnie 10 / 30) |
+| `MODEL` / `FALLBACK_MODEL` | zmienna | model Gemini i zapasowy przy przeciążeniu |
+| `MAX_OUTPUT_TOKENS` | zmienna | limit długości odpowiedzi łącznie z „myśleniem” (domyślnie 32768) |
+| `THINKING_LEVEL` | zmienna | Gemini 3.x: `low` (domyślnie) / `medium` / `high` |
+
+Aktualizacja: *Workers & Pages → gencode-ai → Edit code* → zastąp cały kod zawartością pliku → *Deploy*.
+Sekrety i zmienne zostają bez zmian.
