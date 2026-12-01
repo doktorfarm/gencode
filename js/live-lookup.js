@@ -442,7 +442,7 @@ async function lookupSmallVariant(t, progress, geneOverride) {
 /* ---------------- copy-number variant ---------------- */
 async function genesInRegion(base, cnv) {
   const url = `${base}/overlap/region/human/${cnv.chr}:${cnv.start}-${cnv.end}?feature=gene;biotype=protein_coding;content-type=application/json`;
-  const j = await getJson(url);
+  const j = await getJson(url, {}, 35000); // large regions can take ~15-20 s
   return Array.isArray(j) ? [...new Set(j.map((g) => g.external_name).filter(Boolean))] : [];
 }
 const recip = (a1, a2, b1, b2) => {
@@ -598,6 +598,54 @@ async function clinvarSearchDb(db, term) {
   return j.esearchresult?.idlist || [];
 }
 
+/* ---------------- ClinGen (snapshot in data/clingen.json, built by tools/build-clingen.py; CC0) ---------------- */
+let clingenPromise = null;
+function loadClinGen() {
+  if (!clingenPromise) {
+    const url = new URL('../data/clingen.json', import.meta.url);
+    clingenPromise = (url.protocol === 'file:'
+      ? import('node:fs/promises').then((fs) => fs.readFile(url, 'utf8')).then(JSON.parse)
+      : fetch(url.href).then((r) => (r.ok ? r.json() : null))
+    ).catch(() => null);
+  }
+  return clingenPromise;
+}
+const CG_VALID = new Set(['Definitive', 'Strong', 'Moderate']);
+const HI_PL = { 3: 'wystarczające dowody', 2: 'pewne dowody', 1: 'mało dowodów', 0: 'brak dowodów', 30: 'gen choroby AR', 40: 'mało prawdopodobna' };
+async function lookupClinGen(res, t) {
+  const cg = await loadClinGen();
+  if (!cg) return null;
+  const overlap = (l, chr, a, b) => l && String(l[0]) === String(chr) && l[1] <= b && l[2] >= a;
+  let genes = [];
+  if (res.kind === 'small') genes = [res, ...(res.others || [])].map((r) => r.vep?.gene).filter(Boolean);
+  else if (res.kind === 'cnv') genes = (res.genes?.[res.assembly] || []).filter((g) => /^[A-Z][A-Z0-9-]+$/.test(g));
+  else genes = t.genes || [];
+  genes = [...new Set(genes)].slice(0, 40);
+  const out = { created: cg.created, genes: {} };
+  for (const g of genes) {
+    const val = (cg.validity[g] || []).map((v) => ({ ...v, valid: CG_VALID.has(v.cls) }));
+    const dos = cg.dosage[g] || null;
+    if (val.length || dos) out.genes[g] = { validity: val, dosage: dos ? { hi: dos.hi, ts: dos.ts, date: dos.date } : null };
+  }
+  if (res.kind === 'cnv' && res.cnv) {
+    const key = res.assembly === 'GRCh37' ? 'GRCh37' : 'GRCh38';
+    // clinically relevant first: proven dosage sensitivity (3, 2, 1), AR (30), then population/benign regions (40, 0)
+    const RANK = { 3: 0, 2: 1, 1: 2, 30: 3, 0: 5, 40: 6 };
+    const score = (r) => Math.min(RANK[res.cnv.isDup ? r.ts : r.hi] ?? 4, RANK[r.hi] ?? 4);
+    const recip = (r) => {
+      const ov = Math.max(0, Math.min(r.loc[2], res.cnv.end) - Math.max(r.loc[1], res.cnv.start));
+      return Math.min(ov / (res.cnv.end - res.cnv.start || 1), ov / (r.loc[2] - r.loc[1] || 1));
+    };
+    out.regions = (cg.regions[key] || [])
+      .filter((r) => overlap(r.loc, res.cnv.chr, res.cnv.start, res.cnv.end))
+      .map((r) => ({ ...r, overlap: Math.round(recip(r) * 100) }))
+      .sort((a, b) => score(a) - score(b) || b.overlap - a.overlap)
+      .slice(0, 10);
+    out.cnvGenesWithoutDosage = genes.filter((g) => !cg.dosage[g]);
+  }
+  return out;
+}
+
 /* ---------------- public API ---------------- */
 export async function liveLookup(c, onProgress = () => {}) {
   const t = parseTarget(c);
@@ -649,6 +697,11 @@ export async function liveLookup(c, onProgress = () => {}) {
       } catch (e) {
         res.omimError = String(e.message || e);
       }
+    }
+    try {
+      res.clingen = await lookupClinGen(res, t);
+    } catch (e) {
+      res.clingen = null;
     }
     return { checkedAt, ...res };
   } catch (e) {
@@ -789,6 +842,53 @@ function zygPick(c, live, classes, onX) {
   return null;
 }
 
+const CG_MOI = { AD: 'AD', AR: 'AR', XL: 'XLR', XLR: 'XLR', XLD: 'XLD', SD: 'AD', MT: 'MITO' };
+/** ClinGen gene-disease validity: the curated mode for the disease ClinVar links to the variant (or the gene's only mode). */
+function clingenPick(c, live) {
+  if (live.kind === 'cnv') {
+    // CNV: the dosage sensitivity of the region (not the diseases of single genes inside it) decides
+    const z = String(c.variant?.germlineLikelihood || '').toLowerCase();
+    const isDel = !live.cnv?.isDup;
+    if (/homo/.test(z)) return null; // homozygous loss: AR genes matter → OMIM / ClinGen gene curations elsewhere
+    const key = (live.clingen?.regions || []).find((r) => (isDel ? [2, 3].includes(r.hi) : [2, 3].includes(r.ts)));
+    if (!key) return null;
+    const sc = isDel ? key.hi : key.ts;
+    return {
+      k: 'AD',
+      carrier: false,
+      used: [{ d: key.name, cls: `${isDel ? 'haploinsuficjencja' : 'triplosensytywność'} ${sc === 3 ? '— wystarczające dowody' : '— pewne dowody'}`, panel: `ClinGen Dosage ${key.id}` }],
+      others: [],
+      viaClinVar: false
+    };
+  }
+  const cg = live.clingen?.genes || {};
+  const genes = Object.keys(cg);
+  if (!genes.length) return null;
+  const valid = genes.flatMap((g) => cg[g].validity.filter((v) => v.valid && CG_MOI[v.moi]).map((v) => ({ ...v, gene: g, k: CG_MOI[v.moi] })));
+  if (!valid.length) return null;
+  const z = String(c.variant?.germlineLikelihood || '').toLowerCase();
+  const conds = live.clinvar?.conditions || [];
+  const linked = conds.length ? valid.filter((v) => conds.some((cd) => conditionMatches(cd, v.d))) : [];
+  const ch = c.compoundHet;
+  const pool = linked.length ? linked : valid;
+  const ks = [...new Set(pool.map((v) => v.k))];
+  let k = null;
+  let carrier = false;
+  if (ch && ch.phase !== 'cis' && ks.includes('AR')) k = 'AR';
+  else if (ks.length === 1) {
+    k = ks[0];
+    carrier = k === 'AR' && /hetero/.test(z) && !/złożon|compound/.test(z) && !ch;
+  } else if (linked.length || /hetero|homo|hemi/.test(z)) {
+    if (/hetero/.test(z) && !ch && ks.includes('AD')) k = 'AD';
+    else if (/homo/.test(z) && ks.includes('AR')) k = 'AR';
+    else if (/hemi/.test(z) && ks.includes('XLR')) k = 'XLR';
+    else if (/hetero/.test(z) && !ch && ks.includes('AR')) { k = 'AR'; carrier = true; }
+  }
+  if (!k) return null;
+  const used = pool.filter((v) => v.k === k);
+  return { k, carrier, used, others: valid.filter((v) => v.k !== k), viaClinVar: linked.length > 0 };
+}
+
 function applyInheritance(c, live) {
   // keep what the analysis (AI / rules) originally said, for the reviewer and for transparency
   if (!c.inheritanceOriginal && c.inheritanceMode) c.inheritanceOriginal = { ...c.inheritanceMode };
@@ -814,9 +914,25 @@ function applyInheritance(c, live) {
     : /dominant|dominuj|\(ad\b/.test(priorText) ? 'AD' : null;
   if (prior && c.analysisSource === 'ai' && !plausible(prior)) c.inheritanceConflict = { ai: prior, omim: `chromosom ${chrom}` };
   let zp = null;
+  const cgp = clingenPick(c, live);
   const ch = c.compoundHet;
   const arLike = distinct.includes('AR') ? 'AR' : distinct.includes('DIGENIC') ? 'DIGENIC' : null;
-  if (!conclusive && ch && ch.phase !== 'cis' && arLike) {
+  if (cgp) {
+    // ClinGen expert-panel curation decides (more authoritative than OMIM/Monarch)
+    const d0 = INH[cgp.k];
+    const what = cgp.used.slice(0, 2).map((v) => `${v.d} — ${v.cls}${v.panel ? `, ${v.panel}` : ''}`).join('; ');
+    const zyg = String(c.variant?.germlineLikelihood || '').toLowerCase();
+    const zygG = ZYG_GEN[zyg] || zyg;
+    const others = cgp.others.length ? ` Inne choroby genu w ClinGen: ${[...new Set(cgp.others.map((v) => `${v.d} (${v.moi})`))].slice(0, 3).join(', ')}.` : '';
+    c.inheritanceMode = cgp.carrier
+      ? { pl: `${d0.pl} — wg ClinGen: ${what}; u ${zygG}: nosicielstwo.${others}`, en: `${d0.en} — per ClinGen: ${what}; heterozygous: carrier.` }
+      : { pl: `${d0.pl} — wg ClinGen: ${what}${ch ? ` (dwa warianty w ${ch.gene}, ${ch.phase === 'trans' ? 'w trans' : 'faza nieznana'})` : ''}.${others}`, en: `${d0.en} — per ClinGen: ${what}.` };
+    c.inheritanceClass = cgp.k;
+    c.inheritanceSource = 'clingen';
+    if (prior && c.analysisSource === 'ai' && prior !== cgp.k) c.inheritanceConflict = { ai: prior, omim: `ClinGen ${cgp.k}` };
+    c.carrierOnly = !!cgp.carrier;
+    distinct.splice(0, distinct.length, cgp.k);
+  } else if (!conclusive && ch && ch.phase !== 'cis' && arLike) {
     const d0 = INH[arLike];
     const mims = [...new Set(classes.filter((x) => x.cls === arLike).map((x) => `#${x.mim}`))].join(', ');
     c.inheritanceMode = {
@@ -1098,6 +1214,35 @@ export function applyLiveData(c, live) {
     sources.push({ db: 'Bazy danych', version: '—', id: '—', status: `Błąd połączenia (${live.error}) — do weryfikacji` });
   }
 
+  // ClinGen: gene-disease validity + dosage sensitivity
+  if (live.clingen) {
+    const cg = live.clingen;
+    c.scienceAnalysis.clingen = cg;
+    for (const [g, e] of Object.entries(cg.genes || {})) {
+      for (const v of (e.validity || []).slice(0, 4)) {
+        sources.push({ db: 'ClinGen validity', version: g, id: v.mondo || v.id.slice(0, 24), status: `${v.d} • ${v.moi} • ${v.cls}${v.panel ? ` • ${v.panel}` : ''}` });
+      }
+      if (e.dosage && live.kind === 'cnv') {
+        sources.push({ db: 'ClinGen dosage', version: g, id: `HI ${e.dosage.hi ?? '—'} / TS ${e.dosage.ts ?? '—'}`, status: `Haploinsuficjencja: ${HI_PL[e.dosage.hi] || 'nie oceniono'}` });
+      }
+    }
+    for (const r of cg.regions || []) sources.push({ db: 'ClinGen region', version: r.id, id: r.name, status: `HI ${r.hi ?? '—'} (${HI_PL[r.hi] || 'nie oceniono'}) • TS ${r.ts ?? '—'}` });
+    if (live.kind === 'cnv') {
+      const isDel = !live.cnv?.isDup;
+      const genesHI = Object.entries(cg.genes || {}).filter(([, e]) => e.dosage && (isDel ? [2, 3].includes(e.dosage.hi) : [2, 3].includes(e.dosage.ts)));
+      const genesAR = Object.entries(cg.genes || {}).filter(([, e]) => e.dosage && e.dosage.hi === 30).map(([g]) => g);
+      const parts = [];
+      if (genesHI.length) parts.push(`${isDel ? 'Delecja' : 'Duplikacja'} obejmuje gen(y) z udowodnioną wrażliwością na dawkę (ClinGen): ${genesHI.map(([g, e]) => `${g} (${isDel ? 'HI' : 'TS'} ${isDel ? e.dosage.hi : e.dosage.ts})`).join(', ')}.`);
+      if (genesAR.length) parts.push(`Geny chorób AR w regionie (ClinGen): ${genesAR.join(', ')} — istotne przy delecji homozygotycznej lub drugim wariancie.`);
+      const keyRegion = (cg.regions || []).find((r) => (isDel ? [2, 3].includes(r.hi) : [2, 3].includes(r.ts)));
+      if (keyRegion) parts.unshift(`Zmiana pokrywa się z regionem ClinGen o udowodnionej wrażliwości na dawkę: ${keyRegion.name} (${keyRegion.id}, ${isDel ? 'HI' : 'TS'} ${isDel ? keyRegion.hi : keyRegion.ts}, wzajemne pokrycie ${keyRegion.overlap}%).`);
+      if (!genesHI.length && !genesAR.length && !keyRegion) parts.push(`ClinGen nie ocenił wrażliwości na dawkę żadnego genu w tym regionie${(cg.cnvGenesWithoutDosage || []).length ? ` (${cg.cnvGenesWithoutDosage.slice(0, 6).join(', ')})` : ''}.`);
+      c.scienceAnalysis.clingenCnvNote = parts.join(' ');
+    }
+    if (!Object.keys(cg.genes || {}).length && !(cg.regions || []).length) {
+      sources.push({ db: 'ClinGen', version: cg.created || '—', id: '—', status: 'Brak kuracji dla genów tego wariantu' });
+    }
+  }
   if (Array.isArray(live.omim)) {
     c.scienceAnalysis.omim = live.omim.map((r) => ({
       gene: r.gene,

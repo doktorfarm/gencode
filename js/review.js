@@ -4,7 +4,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
-import { proxyState } from './live-lookup.js?v=18';
+import { proxyState } from './live-lookup.js?v=20';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
@@ -33,6 +33,12 @@ function buildFacts(c) {
     clinvarPrimary: sci.clinvar ? { id: sci.clinvar.variationId, significance: cut(sci.clinvar.significance, 300), review: cut(sci.clinvar.stars, 120) } : null,
     gnomadPrimary: sci.gnomad ? sci.gnomad.globalAF : null,
     predictors: sci.predictors ? { lof: !!sci.predictors.lof, rows: sci.predictors.rows } : null,
+    clingen: sci.clingen ? {
+      snapshot: sci.clingen.created,
+      genes: Object.fromEntries(Object.entries(sci.clingen.genes || {}).slice(0, 10).map(([g, e]) => [g, { validity: (e.validity || []).slice(0, 4).map((v) => ({ disease: v.d, moi: v.moi, classification: v.cls })), dosage: e.dosage }])),
+      regions: (sci.clingen.regions || []).slice(0, 5).map((r) => ({ id: r.id, name: r.name, hi: r.hi, ts: r.ts })),
+      cnvNote: sci.clingenCnvNote || null
+    } : null,
     omim: (sci.omim || []).map((r) => ({ gene: r.gene, geneMim: r.geneMim, diseases: (r.phenotypes || []).map((p) => ({ mim: p.mim, name: p.name, inheritance: p.inheritanceEn || p.inheritancePl || 'brak danych' })) })),
     inheritanceDecidedByApp: { text: pl(c.inheritanceMode), source: c.inheritanceSource || null },
     zygosityFromReport: v.germlineLikelihood || null,
