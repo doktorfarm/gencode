@@ -22,7 +22,7 @@ let EUTILS = EUTILS_DIRECT;
 
 /* Optional GenCode worker (OMIM clinical synopsis + NCBI with API key). Checked once per page load. */
 let proxyPromise = null;
-function proxyState() {
+export function proxyState() {
   if (!OMIM_PROXY_URL) return Promise.resolve(null);
   if (!proxyPromise) {
     proxyPromise = getJson(`${OMIM_PROXY_URL.replace(/\/$/, '')}/health`, {}, 4000)
@@ -609,6 +609,8 @@ function inhClass(text) {
   return null;
 }
 function applyInheritance(c, live) {
+  // keep what the analysis (AI / rules) originally said, for the reviewer and for transparency
+  if (!c.inheritanceOriginal && c.inheritanceMode) c.inheritanceOriginal = { ...c.inheritanceMode };
   const phen = new Map();
   for (const r of live.omim || []) for (const p of r.phenotypes || []) if (!phen.get(p.mim)?.inheritance) phen.set(p.mim, p);
   const classes = [...phen.values()].map((p) => ({ mim: p.mim, name: p.name, cls: inhClass(p.inheritance?.en) })).filter((x) => x.cls);

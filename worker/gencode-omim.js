@@ -5,6 +5,7 @@
  * Secrets (Cloudflare → Workers & Pages → gencode-omim → Settings → Variables and Secrets):
  *   OMIM_API_KEY   – required for /omim   (https://omim.org/api)
  *   NCBI_API_KEY   – optional for /ncbi   (https://www.ncbi.nlm.nih.gov/account/ → API Key Management)
+ *   ANTHROPIC_API_KEY – optional for /review (https://console.anthropic.com → API Keys) — Claude Opus 5.5 as reviewer
  * Optional plain variable:
  *   ALLOWED_ORIGINS – comma-separated list added to the defaults (https://doktorfarm.github.io, https://gencode.pages.dev)
  *
@@ -13,6 +14,8 @@
  *   GET /omim?mim=237450,219700         → [{ mim, title, inheritance, onset, synopsis: [{ section, items[] }] }]
  *   GET /ncbi/esearch.fcgi?db=clinvar&… → pass-through to NCBI E-utilities (db: clinvar | omim | gene | medgen)
  *   GET /ncbi/esummary.fcgi?db=clinvar&…
+ *   POST /review  { report, facts }     → { verdict, summary, issues[] } — Claude Opus 5.5 checks the AI-written
+ *                                          report against the database facts (cached 30 days per identical input)
  *
  * Responses are cached at the Cloudflare edge (OMIM 7 days, NCBI 1 day) to stay well inside OMIM/NCBI limits.
  */
@@ -28,6 +31,118 @@ const SKIP_KEYS = new Set([
   'mimNumber', 'preferredTitle', 'oldFormat', 'contributors', 'creationDate', 'editHistory',
   'epochCreated', 'dateCreated', 'epochUpdated', 'dateUpdated', 'inheritance', 'molecularBasis'
 ]);
+
+/* ---------------- /review — Claude Opus 5.5 as an independent reviewer ---------------- */
+const REVIEW_MODEL = 'claude-opus-5-5';
+const REVIEW_TTL = 30 * 24 * 3600;
+const REVIEW_MAX_BYTES = 120000;
+const REVIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['verdict', 'summary', 'issues'],
+  properties: {
+    verdict: { type: 'string', enum: ['zgodny', 'uwagi', 'istotne_bledy'] },
+    summary: { type: 'string' },
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['severity', 'where', 'claim', 'evidence', 'fix'],
+        properties: {
+          severity: { type: 'string', enum: ['wysoka', 'srednia', 'niska'] },
+          where: { type: 'string' },
+          claim: { type: 'string' },
+          evidence: { type: 'string' },
+          fix: { type: 'string' }
+        }
+      }
+    }
+  }
+};
+const REVIEW_SYSTEM = `Jesteś niezależnym recenzentem raportów z genetyki klinicznej w aplikacji GenCode (narzędzie edukacyjne, nie diagnostyczne).
+Dostajesz dwie części w JSON:
+- "facts": dane sprawdzone na żywo w bazach (Ensembl VEP, ClinVar, gnomAD, OMIM/Monarch, predyktory in silico) oraz informacje, skąd pochodzą (z bazy / z wyniku laboratorium / wywnioskowane).
+- "report": teksty napisane przez inny model AI (Gemini) albo przez reguły aplikacji: klasyfikacja, wniosek, uzasadnienie, zalecenia, opis dla pacjenta, rodowód.
+
+Twoje zadanie: wskaż miejsca, w których "report" nie zgadza się z "facts" albo twierdzi więcej, niż fakty uzasadniają. Zwłaszcza:
+1. sprzeczność z faktami: inny gen, wariant, białko, klasyfikacja ClinVar, sposób dziedziczenia (OMIM), częstość, zygotyczność, faza wariantów;
+2. twierdzenia bez pokrycia: przypisana klasa ACMG bez kryteriów, rozpoznanie choroby, liczby ryzyka, zalecenia leczenia lub nadzoru nieoparte na faktach;
+3. raport dla pacjenta: nadmierna pewność, straszenie, obietnice, brak informacji, że wynik omawia lekarz genetyk;
+4. pominięte zastrzeżenia, które są w faktach (np. nieznana faza cis/trans, wywnioskowany genom referencyjny, wariant nieodnaleziony w ClinVar);
+5. dane osobowe w tekście (imię i nazwisko, PESEL, adres).
+
+Zasady:
+- Oceniaj wyłącznie na podstawie dostarczonych danych. Nie dopisuj faktów z pamięci; jeśli czegoś nie da się sprawdzić w "facts", nie zgłaszaj tego jako błędu (możesz zgłosić jako "niska" z dopiskiem, że to niesprawdzalne).
+- Nie zgłaszaj stylu ani drobnej redakcji. Każda uwaga musi wskazać konkretne zdanie lub pole ("where"), cytat lub streszczenie twierdzenia ("claim"), fakt, z którym się nie zgadza ("evidence"), i propozycję poprawki ("fix").
+- "wysoka" = mogłoby wprowadzić w błąd klinicznie; "srednia" = nieprecyzyjne lub bez pokrycia; "niska" = drobne.
+- verdict: "zgodny" gdy brak uwag średnich i wysokich, "uwagi" gdy są średnie, "istotne_bledy" gdy jest choć jedna wysoka.
+- Pisz po polsku, zwięźle. summary: 1–2 zdania.`;
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function handleReview(request, env, ctx) {
+  if (!env.ANTHROPIC_API_KEY) return { status: 503, body: { error: 'review_not_configured' } };
+  const raw = await request.text();
+  if (raw.length > REVIEW_MAX_BYTES) return { status: 413, body: { error: 'too_large' } };
+  let input;
+  try {
+    input = JSON.parse(raw);
+  } catch (e) {
+    return { status: 400, body: { error: 'bad_json' } };
+  }
+  if (!input || typeof input.report !== 'object' || typeof input.facts !== 'object') return { status: 400, body: { error: 'report_and_facts_required' } };
+  const payload = JSON.stringify({ facts: input.facts, report: input.report });
+
+  // identical input → cached answer (no second bill)
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const key = new Request(`https://gencode-review.cache/${await sha256Hex(REVIEW_MODEL + payload)}`);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return { status: 200, body: { ...(await hit.json()), cached: true } };
+  }
+
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2026-10-21',
+      'anthropic-beta': 'server-side-fallback-2026-07-01'
+    },
+    body: JSON.stringify({
+      model: REVIEW_MODEL,
+      max_tokens: 16000,
+      fallbacks: 'default', // if the model declines on a safety classifier, the API reruns on a fallback model
+      output_config: { effort: 'high', format: { type: 'json_schema', schema: REVIEW_SCHEMA } },
+      system: REVIEW_SYSTEM,
+      messages: [{ role: 'user', content: `Zrecenzuj raport. Dane wejściowe (JSON):\n${payload}` }]
+    })
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) return { status: 502, body: { error: 'anthropic_upstream', status: r.status, type: j?.error?.type || '' } };
+  if (j.stop_reason === 'refusal') return { status: 422, body: { error: 'refusal', category: j.stop_details?.category || null } };
+  if (j.stop_reason === 'max_tokens') return { status: 502, body: { error: 'truncated' } };
+  const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let review;
+  try {
+    review = JSON.parse(text);
+  } catch (e) {
+    return { status: 502, body: { error: 'bad_output' } };
+  }
+  const out = {
+    ...review,
+    model: j.model || REVIEW_MODEL,
+    usage: { input: j.usage?.input_tokens || 0, output: j.usage?.output_tokens || 0 }
+  };
+  if (cache) {
+    ctx?.waitUntil?.(cache.put(key, new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${REVIEW_TTL}` } })));
+  }
+  return { status: 200, body: out };
+}
 
 function allowedOrigins(env) {
   return (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean).concat(DEFAULT_ORIGINS);
@@ -130,12 +245,21 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: okOrigin ? 204 : 403,
-        headers: okOrigin ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET', 'access-control-max-age': '86400', vary: 'Origin' } : {}
+        headers: okOrigin ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400', vary: 'Origin' } : {}
       });
+    }
+    if (request.method === 'POST' && url.pathname === '/review') {
+      if (!okOrigin) return json({ error: 'origin_not_allowed' }, 403, null);
+      try {
+        const out = await handleReview(request, env, ctx);
+        return json(out.body, out.status, origin);
+      } catch (e) {
+        return json({ error: 'worker_error', message: String((e && e.message) || e).slice(0, 200) }, 500, origin);
+      }
     }
     if (request.method !== 'GET') return json({ error: 'method' }, 405, okOrigin ? origin : null);
     if (url.pathname === '/health') {
-      return json({ omim: Boolean(env.OMIM_API_KEY), ncbi: Boolean(env.NCBI_API_KEY), allowed: okOrigin }, 200, okOrigin ? origin : origin || null);
+      return json({ omim: Boolean(env.OMIM_API_KEY), ncbi: Boolean(env.NCBI_API_KEY), review: Boolean(env.ANTHROPIC_API_KEY), allowed: okOrigin }, 200, okOrigin ? origin : origin || null);
     }
     // Data endpoints answer only to the GenCode website (and localhost for development)
     if (!okOrigin) return json({ error: 'origin_not_allowed' }, 403, null);

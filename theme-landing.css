@@ -737,3 +737,16 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 @media (max-width: 640px) { .gc-ev-row { grid-template-columns: 1fr; gap: 2px; } }
 
 .gc-ev-warn { color: #b45309; font-size: 0.78rem; font-weight: 600; margin-top: 2px; }
+
+/* Claude Opus review */
+.gc-rev { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #faf8ff; border: 1px solid #e4defc; font-size: 0.84rem; line-height: 1.5; }
+.gc-rev-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.gc-rev-verdict { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; }
+.gc-rv-ok { background: #dcfce7; color: #166534; }
+.gc-rv-warn { background: #ffedd5; color: #9a3412; }
+.gc-rv-bad { background: #fee2e2; color: #991b1b; }
+.gc-rev-list { margin: 8px 0; padding-left: 18px; }
+.gc-rev-list li { margin-bottom: 6px; padding-left: 4px; border-left: 3px solid transparent; }
+.gc-rev-list li.gc-rv-bad { border-left-color: #ef4444; background: none; color: inherit; }
+.gc-rev-list li.gc-rv-warn { border-left-color: #f59e0b; background: none; color: inherit; }
+.gc-rev-list li.gc-rv-low { border-left-color: #cbd5e1; }

@@ -1,5 +1,13 @@
 # Worker `gencode-omim` — instrukcja wdrożenia
 
+Jeden worker obsługuje trzy rzeczy (każda włącza się po dodaniu swojego klucza):
+
+| Funkcja | Sekret | Bez klucza |
+|---|---|---|
+| Opis kliniczny OMIM | `OMIM_API_KEY` | choroby i dziedziczenie z Ensembl/Monarch, bez opisu klinicznego |
+| Szybsze zapytania NCBI (ClinVar) | `NCBI_API_KEY` | NCBI pytane bezpośrednio, limit 3/s |
+| **Recenzja raportu: Claude Opus 5.5** | `ANTHROPIC_API_KEY` | brak recenzji |
+
 Worker trzyma klucze API OMIM i NCBI na serwerze Cloudflare. Strona GenCode nigdy ich nie widzi.
 Aplikacja jest już przygotowana: gdy worker zacznie działać pod adresem
 `https://gencode-omim.krzysztofgolacki.workers.dev`, GenCode sam zacznie z niego korzystać
@@ -18,6 +26,17 @@ Aplikacja jest już przygotowana: gdy worker zacznie działać pod adresem
 2. *Account settings → API Key Management → Create an API Key*.
 3. Podnosi limit zapytań do ClinVar/OMIM w NCBI z 3 do 10 na sekundę.
 
+## 2b. Klucz Anthropic — recenzent Claude Opus 5.5 (opcjonalnie)
+
+1. **https://console.anthropic.com** → zaloguj się → *Settings → API Keys → Create Key* (nazwa np. `gencode-review`).
+2. *Settings → Billing*: doładuj konto. Jedna recenzja to ok. 5 tys. tokenów wejścia i do kilku tysięcy wyjścia
+   (Claude Opus 5.5: $4 / $20 za milion tokenów) — zwykle kilka groszy. Identyczne raporty są brane z pamięci (30 dni), bez opłaty.
+3. W *Settings → Limits* ustaw miesięczny limit wydatków (np. $10), żeby nic Cię nie zaskoczyło.
+4. **Nie wklejaj klucza nigdzie poza Cloudflare** (ani do czatu, ani do kodu).
+
+Co trafia do Anthropic: wyłącznie dane z baz (ClinVar, gnomAD, OMIM, predyktory) i teksty raportu napisane przez AI
+lub aplikację. Surowy tekst wyniku, plik i zdjęcie **nie** są wysyłane.
+
 ## 3. Utworzenie workera w Cloudflare (bez instalowania czegokolwiek)
 
 1. **dash.cloudflare.com → Workers & Pages → Create → Create Worker**.
@@ -26,7 +45,8 @@ Aplikacja jest już przygotowana: gdy worker zacznie działać pod adresem
    [`worker/gencode-omim.js`](./gencode-omim.js) → *Deploy*.
 4. *Settings → Variables and Secrets → Add*:
    - typ **Secret**, nazwa **`OMIM_API_KEY`**, wartość: klucz z OMIM,
-   - (opcjonalnie) typ **Secret**, nazwa **`NCBI_API_KEY`**, wartość: klucz z NCBI.
+   - (opcjonalnie) typ **Secret**, nazwa **`NCBI_API_KEY`**, wartość: klucz z NCBI,
+   - (opcjonalnie) typ **Secret**, nazwa **`ANTHROPIC_API_KEY`**, wartość: klucz z Anthropic.
 5. Zapisz (*Deploy*).
 
 ## 4. Sprawdzenie
@@ -37,7 +57,11 @@ Otwórz w przeglądarce:
 https://gencode-omim.krzysztofgolacki.workers.dev/health
 ```
 
-Powinno pokazać `{"omim":true,"ncbi":true}` (albo `"ncbi":false`, jeśli nie dodałeś klucza NCBI).
+Powinno pokazać np. `{"omim":true,"ncbi":true,"review":true,"allowed":false}` — `true` przy każdym dodanym kluczu
+(`allowed` dotyczy strony, z której pytasz; otwarte bezpośrednio w przeglądarce będzie `false`, to normalne).
+
+Recenzja: przy analizie **z kodem AI** uruchamia się sama po sprawdzeniu baz; dla każdego przypadku jest też przycisk
+**„🔍 Recenzja Claude Opus 5.5”** w karcie „Podsumowanie dowodów”.
 
 Potem w GenCode dodaj przypadek — w raporcie (Widok Badawczy, Poziom 3) przy chorobach z OMIM pojawi się
 rozwijane **„Opis kliniczny OMIM”**, a dziedziczenie będzie oznaczone „(OMIM)”.

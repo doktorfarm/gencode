@@ -1,0 +1,94 @@
+/**
+ * GenCode® — independent review of the report by Claude Opus 5.5 (through the GenCode worker, key stays server-side).
+ * Sends ONLY: database facts + the texts of the report (no raw lab text, no file, no personal data fields).
+ */
+
+import { OMIM_PROXY_URL } from './ai-config.js?v=2';
+import { proxyState } from './live-lookup.js?v=13';
+
+const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
+const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
+
+/** Which facts the reviewer may rely on — all of them come from the live database check. */
+function buildFacts(c) {
+  const sci = c.scienceAnalysis || {};
+  const live = c.live || {};
+  const v = c.variant || {};
+  return {
+    checkedAt: live.checkedAt || null,
+    kind: live.kind || 'none',
+    variants: (sci.variants || []).map((x) => ({
+      gene: x.gene, hgvsc: x.hgvsc, hgvsp: x.hgvsp, transcript: x.transcript, genomicGRCh38: x.vcf, consequence: x.consequence,
+      clinvar: x.clinvar ? { accession: x.clinvar.accession, classification: x.clinvar.classification, stars: x.clinvar.stars } : 'nie znaleziono w ClinVar',
+      gnomadAF: x.gnomadAF || null, gnomadHomozygotes: x.hom
+    })),
+    cnv: live.kind === 'cnv'
+      ? {
+          interval: `chr${live.cnv?.chr}:${live.cnv?.start}-${live.cnv?.end}`, assembly: live.assembly, assemblyInferred: !!live.assemblyInferred,
+          genesInRegion: live.genes?.[live.assembly] || [],
+          clinvarOverlapping: (live.clinvar?.rows || []).map((r) => ({ accession: r.accession, classification: r.classification, reciprocalOverlap: Math.round((r.overlap || 0) * 100) + '%' }))
+        }
+      : null,
+    clinvarPrimary: sci.clinvar ? { id: sci.clinvar.variationId, significance: cut(sci.clinvar.significance, 300), review: cut(sci.clinvar.stars, 120) } : null,
+    gnomadPrimary: sci.gnomad ? sci.gnomad.globalAF : null,
+    predictors: sci.predictors ? { lof: !!sci.predictors.lof, rows: sci.predictors.rows } : null,
+    omim: (sci.omim || []).map((r) => ({ gene: r.gene, geneMim: r.geneMim, diseases: (r.phenotypes || []).map((p) => ({ mim: p.mim, name: p.name, inheritance: p.inheritanceEn || p.inheritancePl || 'brak danych' })) })),
+    inheritanceDecidedByApp: { text: pl(c.inheritanceMode), source: c.inheritanceSource || null },
+    zygosityFromReport: v.germlineLikelihood || null,
+    variantPhase: c.compoundHet || null,
+    caveats: cut(pl(c.integrityAndProvenance?.uncertaintyNote), 1500)
+  };
+}
+
+/** The texts under review (what the AI / rules wrote). */
+function buildReport(c) {
+  const v = c.variant || {};
+  const pr = c.patientReport || {};
+  return {
+    writtenBy: c.analysisSource === 'ai' ? 'AI (Gemini)' : 'reguły aplikacji (offline)',
+    title: cut(pl(c.title), 300),
+    variantAsWritten: { gene: v.gene, hgvs_c: v.hgvs_c, hgvs_p: v.hgvs_p },
+    classification: cut(pl(v.classification), 300),
+    inheritanceAsWritten: cut(pl(c.inheritanceOriginal || c.inheritanceMode), 400),
+    clinicalConclusion: cut(pl(c.q2Analysis?.verdictBanner), 1500),
+    reasoning: (c.q2Analysis?.cards || []).slice(0, 4).map((k) => ({ title: cut(pl(k.title), 200), points: (k.points?.pl || []).slice(0, 6).map((t) => cut(t, 600)) })),
+    observedVsInferred: { observed: cut(pl(c.integrityAndProvenance?.observedFinding), 600), inferred: cut(pl(c.integrityAndProvenance?.inferredInterpretation), 600) },
+    patient: {
+      summary: cut(pl(pr.summary), 1500),
+      heredity: cut(pl(pr.hereditaryExplanation), 1000),
+      steps: (pr.simpleSteps?.pl || []).slice(0, 6).map((t) => cut(t, 400))
+    },
+    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), status: m.phenotype, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 80) }))
+  };
+}
+
+/** Is the reviewer available (worker deployed, allowed for this page, ANTHROPIC_API_KEY set)? */
+export async function reviewAvailable() {
+  const h = await proxyState();
+  return Boolean(h && h.review && h.allowed !== false);
+}
+
+export async function requestReview(c) {
+  if (!(await reviewAvailable())) return { error: 'unavailable' };
+  const body = JSON.stringify({ facts: buildFacts(c), report: buildReport(c) });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 180000);
+  try {
+    const r = await fetch(`${OMIM_PROXY_URL.replace(/\/$/, '')}/review`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: ctl.signal });
+    const j = await r.json().catch(() => ({ error: 'bad_json' }));
+    if (!r.ok) return { error: j.error || `http_${r.status}` };
+    const issues = Array.isArray(j.issues) ? j.issues.slice(0, 20) : [];
+    return {
+      verdict: j.verdict,
+      summary: String(j.summary || ''),
+      issues: issues.map((i) => ({ severity: i.severity, where: String(i.where || ''), claim: String(i.claim || ''), evidence: String(i.evidence || ''), fix: String(i.fix || '') })),
+      model: j.model || 'claude-opus-5-5',
+      cached: !!j.cached,
+      at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+    };
+  } catch (e) {
+    return { error: e.name === 'AbortError' ? 'timeout' : 'network' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
