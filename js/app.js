@@ -1430,20 +1430,28 @@ class ClinicalGeneticsWorkspace {
       const HI = { 3: pl ? 'wystarczające' : 'sufficient', 2: pl ? 'pewne' : 'some', 1: pl ? 'mało' : 'little', 0: pl ? 'brak' : 'none', 30: 'AR', 40: pl ? 'mało prawdopodobna' : 'unlikely' };
       const clsCol = (k) => (/Definitive|Strong/.test(k) ? 'gc-cg-strong' : /Moderate/.test(k) ? 'gc-cg-mod' : 'gc-cg-weak');
       const lines = [];
-      for (const [g, e] of Object.entries(cgx.genes || {})) {
+      const isCnv = live.kind === 'cnv';
+      // CNV: region + conclusion first, then only genes that matter for dosage (max 5)
+      if (isCnv) {
+        for (const r of (cgx.regions || []).slice(0, 2)) lines.push(`<b>${esc(r.name)}</b> <span class="gc-ev-muted">(${esc(r.id)}${r.overlap != null ? `, ${pl ? 'pokrycie' : 'overlap'} ${r.overlap}%` : ''}) HI: ${esc(HI[r.hi] ?? '—')} • TS: ${esc(HI[r.ts] ?? '—')}</span>`);
+        if (sci.clingenCnvNote) lines.push(`<span class="gc-ev-muted">${esc(sci.clingenCnvNote)}</span>`);
+      }
+      const geneEntries = Object.entries(cgx.genes || {}).filter(([, e]) => !isCnv || (e.dosage && [2, 3, 30].includes(e.dosage.hi)) || (e.dosage && [2, 3].includes(e.dosage.ts))).slice(0, isCnv ? 5 : 10);
+      for (const [g, e] of geneEntries) {
         const vals = (e.validity || []).slice(0, 4).map((v) => `${esc(v.d)} <span class="gc-ev-muted">(${esc(v.moi)})</span> <span class="gc-cg ${clsCol(v.cls)}">${esc(v.cls)}</span>`);
         const dose = e.dosage && live.kind === 'cnv' ? ` <span class="gc-ev-muted">HI: ${esc(HI[e.dosage.hi] ?? '—')} • TS: ${esc(HI[e.dosage.ts] ?? '—')}</span>` : '';
         if (vals.length || dose) lines.push(`<b>${esc(g)}</b>: ${vals.join('; ') || (pl ? 'brak kuracji związku z chorobą' : 'no validity curation')}${dose}`);
       }
-      for (const r of (cgx.regions || []).slice(0, 3)) lines.push(`<b>${esc(r.name)}</b> <span class="gc-ev-muted">(${esc(r.id)}${r.overlap != null ? `, ${pl ? 'pokrycie' : 'overlap'} ${r.overlap}%` : ''}) HI: ${esc(HI[r.hi] ?? '—')} • TS: ${esc(HI[r.ts] ?? '—')}</span>`);
-      if (sci.clingenCnvNote) lines.push(`<span class="gc-ev-muted">${esc(sci.clingenCnvNote)}</span>`);
+      if (!isCnv) {
+        for (const r of (cgx.regions || []).slice(0, 3)) lines.push(`<b>${esc(r.name)}</b> <span class="gc-ev-muted">(${esc(r.id)}) HI: ${esc(HI[r.hi] ?? '—')} • TS: ${esc(HI[r.ts] ?? '—')}</span>`);
+      }
       row('ClinGen', `${lines.join('<br>') || '—'}<div class="gc-ev-muted">${pl ? 'kopia danych z' : 'snapshot'} ${esc(cgx.created || '')} • <a href="https://search.clinicalgenome.org" target="_blank" rel="noopener">clinicalgenome.org</a></div>`, 'db');
     }
 
     // Inheritance
     const src = c.inheritanceSource;
     const inhKind = src === 'omim' || src === 'omim-mixed' || src === 'ai+omim' || src === 'clingen' ? 'db' : src === 'ai' || (!src && c.analysisSource === 'ai') ? 'ai' : 'inferred';
-    const conflict = c.inheritanceConflict ? `<div class="gc-ev-warn">${pl ? `Uwaga: AI podała ${esc(c.inheritanceConflict.ai)}, a OMIM ${esc(c.inheritanceConflict.omim)} — przyjęto OMIM, sprawdź opis AI.` : `AI said ${esc(c.inheritanceConflict.ai)}, OMIM says ${esc(c.inheritanceConflict.omim)} — OMIM used.`}</div>` : '';
+    const conflict = c.inheritanceConflict ? `<div class="gc-ev-warn">${pl ? `Uwaga: AI podała ${esc(c.inheritanceConflict.ai)}, a bazy: ${esc(c.inheritanceConflict.omim)} — przyjęto dane z baz, sprawdź opis AI.` : `AI said ${esc(c.inheritanceConflict.ai)}, OMIM says ${esc(c.inheritanceConflict.omim)} — OMIM used.`}</div>` : '';
     row(pl ? 'Dziedziczenie' : 'Inheritance', `<b>${esc(c.inheritanceMode?.[this.lang] || c.inheritanceMode?.pl || '—')}</b>${inhKind === 'inferred' ? `<div class="gc-ev-muted">${pl ? 'zgadnięte ze słów w opisie — sprawdź w wyniku lub OMIM' : 'guessed from words in the text — verify'}</div>` : ''}${conflict}`, src === 'ai+omim' ? 'ai' : inhKind);
 
     // ACMG
