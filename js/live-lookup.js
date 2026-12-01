@@ -811,12 +811,14 @@ function rewriteForScenario(c, live) {
       const two = ch && ch.variants?.length >= 2;
       P.summary = live.kind === 'cnv'
         ? `Wykryto ${whatPatient} w obu kopiach chromosomu.`
-        : `Wykryto zmiany w obu kopiach genu ${gene} (${whatPatient})${cvPl ? `, opisywane w bazach danych jako ${cvPl}` : ''}.`;
+        : two
+          ? `Wykryto dwie zmiany w genie ${gene} (${whatPatient})${cvPl ? `, opisywane w bazach danych jako ${cvPl}` : ''}. ${ch.phase === 'trans' ? 'Według opisu laboratorium leżą one na różnych kopiach genu (jedna od każdego z rodziców)' : 'Nie wiadomo jeszcze, czy leżą na różnych kopiach genu — to wyjaśni badanie rodziców'}.`
+          : `Wykryto zmianę w obu kopiach genu ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}.`;
       P.summary += ` Takie połączenie może tłumaczyć objawy choroby związanej z tym genem — znaczenie dla Ciebie omówi lekarz genetyk.`;
-      P.heredity = 'To dziedziczenie recesywne: chorują osoby, które mają zmianę w obu kopiach genu (jedną od mamy, drugą od taty). Rodzice są zwykle zdrowymi nosicielami. Każde kolejne dziecko tych samych rodziców ma 1 na 4 (25%) szans na chorobę.';
+      P.heredity = `To dziedziczenie recesywne: chorują osoby, które mają zmianę w obu kopiach genu (jedną od mamy, drugą od taty). Rodzice są wtedy zwykle zdrowymi nosicielami — potwierdzi to ich badanie. Jeśli tak jest, każde kolejne dziecko tych samych rodziców ma 1 na 4 (25%) szans na chorobę.${live.kind === 'cnv' && c.inheritanceClass === 'DIGENIC' ? ' Choroba wymaga utraty obu genów; ten ubytek obejmuje oba geny naraz, więc w rodzinie dziedziczy się jak jedna zmiana recesywna.' : ''}`;
       P.steps = [
         'Krok 1: Omów wynik z lekarzem genetykiem i lekarzem prowadzącym leczenie.',
-        `Krok 2: Badanie rodziców${two ? ' w kierunku obu zmian' : ''} potwierdza, że zmiany pochodzą od obojga (to ważne dla oceny ryzyka u kolejnych dzieci).`,
+        `Krok 2: Badanie rodziców${two ? ' w kierunku obu zmian' : ''} pokaże, czy każde z nich przekazało jedną zmianę — od tego zależy ryzyko u kolejnych dzieci.`,
         'Krok 3: Rodzeństwo może być chore lub być nosicielem — lekarz genetyk zaplanuje dla niego badania.'
       ];
       F.parents = {
@@ -840,6 +842,14 @@ function rewriteForScenario(c, live) {
       F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (lub czy powstała de novo)`, risk: 'Jedno z rodziców może być nosicielem (lub de novo)' };
       F.proband = { phenotype: healthy ? 'unaffected' : /rak|nowotw|guz|objaw|chor/.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; plan opieki wg zaleceń dla tego genu' };
       counsel = 'AD: dzieci i rodzeństwo nosiciela mają 50% ryzyka odziedziczenia zmiany; brak objawów u rodziców może wynikać z niepełnej penetracji lub mutacji de novo; badania predykcyjne u małoletnich tylko przy chorobach o początku w dzieciństwie z możliwą interwencją.';
+      {
+        // the same gene may also cause an AR disease (BRCA2 → Fanconi anemia D1): reproductive relevance
+        const arOther = (c.scienceAnalysis?.clingen?.genes?.[gene]?.validity || []).find((x) => x.valid && x.moi === 'AR');
+        if (arOther) {
+          P.heredity += ` Ten sam gen przy zmianach w obu kopiach (od obojga rodziców) powoduje inną, rzadką chorobę (${arOther.d}) — ma to znaczenie przy planowaniu rodziny, jeśli partner również ma zmianę w tym genie.`;
+          counsel += ` Uwaga rozrodcza: ${gene} wywołuje też chorobę AR (${arOther.d}, ClinGen ${arOther.cls}) — przy nosicielstwie u obojga partnerów ryzyko 25% dla dziecka; rozważyć badanie partnera.`;
+        }
+      }
       break;
     case 'CNV_AD':
       P.summary = `Wykryto ubytek fragmentu chromosomu${/\d+[pq][\d.]+/.test(c.cnvLabel || '') ? ` (region ${(c.cnvLabel.match(/\d+[pq][\d.]+/) || [''])[0]})` : ''}. Ten region jest opisany przez ekspertów ClinGen jako ważny dla zdrowia, gdy brakuje jednej jego kopii. Może to tłumaczyć objawy — szczegóły omówi lekarz genetyk.`;
@@ -851,6 +861,13 @@ function rewriteForScenario(c, live) {
       break;
     default:
       return;
+  }
+  // several variants: title and observation list all of them
+  if (live.kind === 'small' && varList.length > 1) {
+    const all = varList.join(' + ');
+    if (c.title?.pl) c.title.pl = `Analiza przypadku — ${all}${ch ? ` (${ch.phase === 'trans' ? 'w trans' : ch.phase === 'cis' ? 'w cis' : 'faza nieznana'})` : ''}`;
+    const obs = c.integrityAndProvenance?.observedFinding;
+    if (obs?.pl) obs.pl = `Wyodrębniono z wyniku ${varList.length} warianty: ${(c.scienceAnalysis?.variants || []).map((x) => `${x.gene} ${x.transcript ? x.transcript + ':' : ''}${x.hgvsc}${x.hgvsp ? ' ' + x.hgvsp : ''}`).join('; ')}${ch ? `; faza: ${ch.phase === 'trans' ? 'w trans (wg opisu laboratorium)' : ch.phase === 'cis' ? 'w cis (wg opisu)' : 'nieznana'}` : ''}. Genom referencyjny: GRCh38.`;
   }
   // write back
   const pr = (c.patientReport = c.patientReport || {});
