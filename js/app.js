@@ -11,7 +11,7 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode17';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode18';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
@@ -56,6 +56,7 @@ const UI_TRANSLATIONS = {
     ai_err_image: "Zdjęcie jest za duże lub ma nieobsługiwany format (JPG, PNG, WEBP, maks. 4 MB).",
     ai_err_busy: "Model AI jest chwilowo przeciążony. Spróbuj ponownie za minutę — ta próba nie została policzona do limitu.",
     ai_err_upstream: "Silnik AI nie zwrócił poprawnej odpowiedzi. Spróbuj ponownie za chwilę lub skróć opis.",
+    ai_err_bad_output: "Odpowiedź AI była niekompletna (ucięta lub w złym formacie). Spróbuj ponownie albo wgraj wynik jako PDF/tekst — wtedy raport powstanie także bez AI.",
     fb_btn: "Zgłoś uwagę",
     fb_kicker: "WERSJA TESTOWA",
     fb_title: "Zgłoś uwagę",
@@ -164,6 +165,7 @@ const UI_TRANSLATIONS = {
     ai_err_image: "The image is too large or in an unsupported format (JPG, PNG, WEBP, max 4 MB).",
     ai_err_busy: "The AI model is temporarily overloaded. Try again in a minute — this attempt was not counted.",
     ai_err_upstream: "The AI engine did not return a valid answer. Try again shortly or shorten the description.",
+    ai_err_bad_output: "The AI answer was incomplete (cut off or malformed). Try again, or upload the result as PDF/text — then a report is made even without AI.",
     fb_btn: "Send feedback",
     fb_kicker: "TEST VERSION",
     fb_title: "Send feedback",
@@ -758,7 +760,7 @@ class ClinicalGeneticsWorkspace {
 
   aiErrorMessage(err) {
     const dict = UI_TRANSLATIONS[this.lang];
-    const map = { bad_code: dict.ai_err_bad_code, limit: dict.ai_err_limit, network: dict.ai_err_network, image: dict.ai_err_image, busy: dict.ai_err_busy };
+    const map = { bad_code: dict.ai_err_bad_code, limit: dict.ai_err_limit, network: dict.ai_err_network, image: dict.ai_err_image, busy: dict.ai_err_busy, bad_output: dict.ai_err_bad_output };
     return (map[err.code] || dict.ai_err_upstream).replace('{n}', 0).replace('{m}', err.limit ?? '');
   }
 
@@ -806,18 +808,38 @@ class ClinicalGeneticsWorkspace {
     }
 
     try {
-      const analyzedCase = await analyzeClinicalCase({
-        text: rawText,
-        imageBase64: this.uploadedImageBase64,
-        imageMimeType: this.uploadedImageMimeType,
-        accessCode,
-        lang: this.lang
-      });
-      if (accessCode) { try { localStorage.setItem(AI_CODE_KEY, accessCode); } catch (e) { /* storage blocked */ } }
+      const sourceText = rawText || this.pendingOcrText || '';
+      let analyzedCase;
+      let aiFallback = null;
+      try {
+        analyzedCase = await analyzeClinicalCase({
+          text: rawText,
+          imageBase64: this.uploadedImageBase64,
+          imageMimeType: this.uploadedImageMimeType,
+          accessCode,
+          lang: this.lang
+        });
+      } catch (aiErr) {
+        // AI failed for a reason that is not the user's (bad answer, overload, network, daily limit):
+        // when there is text, still give a report — local rules + the live database check.
+        const recoverable = aiErr instanceof AiProxyError && ['upstream', 'bad_output', 'busy', 'network', 'limit', 'overloaded', 'timeout'].includes(aiErr.code);
+        if (!recoverable || !sourceText.trim()) throw aiErr;
+        console.warn('GenCode AI failed, falling back to local analysis:', aiErr.code);
+        aiFallback = aiErr.code;
+        analyzedCase = analyzeOfflineGeneralGenetics({ text: sourceText, lang: this.lang });
+      }
+      if (accessCode && !aiFallback) { try { localStorage.setItem(AI_CODE_KEY, accessCode); } catch (e) { /* storage blocked */ } }
       // keep the result text with the case (the live database check reads coordinates / c. notation from it);
       // for a photo sent to the AI this is the locally OCR-ed, already redacted text
-      analyzedCase.analysisSource = accessCode ? 'ai' : 'offline';
-      const sourceText = rawText || this.pendingOcrText || '';
+      analyzedCase.analysisSource = accessCode && !aiFallback ? 'ai' : 'offline';
+      if (aiFallback) {
+        analyzedCase.aiFallback = aiFallback;
+        const ip = (analyzedCase.integrityAndProvenance ||= {});
+        const prev = ip.uncertaintyNote || {};
+        const plN = `Silnik AI nie odpowiedział poprawnie (${aiFallback}) — raport przygotowały reguły aplikacji i sprawdzenie baz na żywo, bez opisu AI.`;
+        const enN = `The AI engine did not answer correctly (${aiFallback}) — this report was prepared by the app's rules and the live database check, without the AI write-up.`;
+        ip.uncertaintyNote = { pl: `${plN} ${prev.pl || ''}`.trim(), en: `${enN} ${prev.en || ''}`.trim() };
+      }
       if (sourceText && !analyzedCase.rawText?.pl) analyzedCase.rawText = { pl: sourceText, en: sourceText };
       await this.runLiveLookup(analyzedCase, runBtnLabel);
       // the reviewer panel is paid per use — it runs only from its button in the evidence card

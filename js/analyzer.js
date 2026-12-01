@@ -7,6 +7,37 @@ import { AI_PROXY_URL } from './ai-config.js?v=1';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
+/**
+ * Tolerant JSON reader for model output: strips code fences and prose around the object,
+ * removes trailing commas and, for an answer cut off at the end, closes open strings/brackets.
+ */
+export function parseModelJson(text) {
+  let t = String(text || '').replace(/^\uFEFF/, '').replace(/```(?:json)?/gi, '').trim();
+  const start = t.indexOf('{');
+  if (start < 0) return null;
+  t = t.slice(start);
+  const tryParse = (x) => { try { return JSON.parse(x); } catch (e) { return null; } };
+  const noTrailing = (x) => x.replace(/,\s*([}\]])/g, '$1');
+  // 1) as is / up to the last closing brace
+  let v = tryParse(t) || tryParse(noTrailing(t));
+  if (v) return v;
+  const end = t.lastIndexOf('}');
+  if (end > 0) { v = tryParse(t.slice(0, end + 1)) || tryParse(noTrailing(t.slice(0, end + 1))); if (v) return v; }
+  // 2) truncated answer: close what is open (strings, arrays, objects)
+  let out = '', stack = [], inStr = false, esc = false;
+  for (const ch of t) {
+    out += ch;
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') stack.pop();
+  }
+  if (inStr) out += '"';
+  out = out.replace(/,\s*$/, '').replace(/:\s*$/, ': null');
+  while (stack.length) out += stack.pop() === '{' ? '}' : ']';
+  return tryParse(noTrailing(out));
+}
+
 export class AiProxyError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; Object.assign(this, info); }
 }
@@ -83,9 +114,12 @@ async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }
     throw new AiProxyError('network');
   }
   if (!meta || meta.error) throw new AiProxyError((meta && meta.error) || 'upstream', { remaining: meta && meta.remaining });
-  const cleaned = out.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  let parsed;
-  try { parsed = JSON.parse(cleaned); } catch (e) { throw new AiProxyError('bad_output', { remaining: meta.remaining }); }
+  const parsed = parseModelJson(out);
+  if (!parsed) {
+    // keep a short excerpt for diagnosis (no patient data is logged beyond what the model wrote)
+    console.warn('GenCode AI: unreadable model output', { length: out.length, start: out.slice(0, 200), end: out.slice(-200) });
+    throw new AiProxyError('bad_output', { remaining: meta.remaining, outputLength: out.length });
+  }
   fillEnglish(parsed);
   parsed.rawText = { pl: text || '', en: text || '' };
   parsed._aiRemaining = meta.remaining;
@@ -197,7 +231,7 @@ ${text || "(See attached image)"}`;
   return parsed;
 }
 
-function analyzeOfflineGeneralGenetics({ text }) {
+export function analyzeOfflineGeneralGenetics({ text }) {
   const input = (text || "").trim();
 
   // Detect genetics domain & genes/karyotypes
