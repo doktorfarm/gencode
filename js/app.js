@@ -15,7 +15,7 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=17';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=18';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
 import { requestReview, reviewAvailable } from './review.js?v=5';
 import { redactImage } from './image-redact.js?v=3';

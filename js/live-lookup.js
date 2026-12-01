@@ -152,7 +152,13 @@ function parseTarget(c) {
     if (nm0 && nms[nms.length - 1].index < best) nm0 = '';
     return { gene: g0, nm: nm0 };
   };
-  const labPAt = (at) => (at < 0 ? '' : (raw.slice(at, at + 90).match(/p\.\(?[A-Z][a-z]{2}\d+[A-Za-z*=]*\d*\)?/) || [''])[0]);
+  const starts = found.map((f) => f.at).filter((a) => a >= 0).sort((a, b) => a - b);
+  const labPAt = (at) => {
+    if (at < 0) return '';
+    const next = starts.find((a) => a > at);
+    const seg = raw.slice(at, Math.min(at + 90, next ?? Infinity));
+    return (seg.match(/p\.\(?[A-Z][a-z]{2}\d+[A-Za-z*=]*\d*\)?/) || [''])[0];
+  };
   const variants = found.slice(0, 4).map((f) => ({ hgvsC: f.n, ...contextAt(f.at), labP: labPAt(f.at) || (found.length === 1 ? String(v.hgvs_p || '') : '') }));
   // a later variant with no gene of its own inherits the previous one ("CFTR c.1521_1523del oraz c.350G>A")
   for (let i = 1; i < variants.length; i++) if (!variants[i].gene && !variants[i].nm && variants[i - 1].gene && found[i].at > found[i - 1].at && found[i].at - found[i - 1].at < 120) variants[i].gene = variants[i - 1].gene;
@@ -290,8 +296,11 @@ function predictorEvidence(p) {
   return rows;
 }
 
+const pOf = (t) => String(t || '').replace(/^.*?p\./, 'p.').replace(/[()]/g, '').replace(/\*/g, 'Ter').replace(/fsTer\d+$/, 'fs').replace(/fs\d*$/, 'fs').trim();
+const proteinDiffers = (lab, predicted) => Boolean(lab && predicted && /^p\./.test(lab) && pOf(lab) !== pOf(predicted));
+
 /** VariantValidator when it answered; otherwise Ensembl VEP's own reference check (fast, always available). */
-function combineChecks(vv, out) {
+function combineChecks(vv, out, labProtein = '') {
   const vepMismatch = /does not match reference allele/i.test(out.vepError || '');
   if (vv && vv.status !== 'error') return vv;
   if (vepMismatch) {
@@ -300,7 +309,9 @@ function combineChecks(vv, out) {
   }
   if (out.vep) {
     const c = (out.vep.hgvsc || '').split(':')[1];
-    return { status: 'valid', input: out.query, normalized: `${out.vep.transcript || out.query.split(':')[0]}:${c || out.query.split(':')[1]}`, protein: out.vep.hgvsp || '', partial: true, source: 'Ensembl VEP (VariantValidator nie odpowiedział)' };
+    const protein = out.vep.hgvsp || '';
+    const changed = c && c.replace(/(del|dup)[ACGT]+$/i, '$1') !== String(out.query.split(':')[1] || '').replace(/(del|dup)[ACGT]+$/i, '$1');
+    return { status: changed ? 'corrected' : 'valid', input: out.query, normalized: `${out.vep.transcript || out.query.split(':')[0]}:${c || out.query.split(':')[1]}`, protein, labProtein, proteinMismatch: proteinDiffers(labProtein, protein), partial: true, source: 'Ensembl VEP (VariantValidator nie odpowiedział)' };
   }
   return vv || { status: 'error', input: out.query, reason: 'brak odpowiedzi' };
 }
@@ -327,8 +338,7 @@ async function validateHgvs(query, labProtein) {
     const protein = v.hgvs_predicted_protein_consequence?.tlr || '';
     const corrected = meaningful.some((w) => /automapped|Removing redundant|normali[sz]ed/i.test(w)) || normalized.split(':')[1] !== query.split(':')[1];
     // does the protein change written in the report agree with the predicted one?
-    const pOf = (t) => String(t || '').replace(/^.*?p\./, 'p.').replace(/[()]/g, '').replace(/\*/g, 'Ter').replace(/fsTer\d+$/, 'fs').replace(/fs\d*$/, 'fs').trim();
-    const proteinMismatch = labProtein && protein && /^p\./.test(labProtein) ? pOf(labProtein) !== pOf(protein) : false;
+    const proteinMismatch = proteinDiffers(labProtein, protein);
     return {
       status: corrected ? 'corrected' : 'valid',
       input: query,
@@ -387,7 +397,7 @@ async function lookupSmallVariant(t, progress, geneOverride) {
   // + a gene/notation search. Only a record whose own HGVS equals the variant is accepted.
   progress('ClinVar');
   try {
-    out.hgvsCheck = combineChecks(await vvPromise, out);
+    out.hgvsCheck = combineChecks(await vvPromise, out, labProteinFor(t));
     const cForms = [...new Set([t.hgvsC, (out.vep?.hgvsc || '').split(':')[1], out.hgvsCheck?.normalized ? out.hgvsCheck.normalized.split(':')[1] : ''].filter(Boolean).map((x) => x.replace(/(del|dup)[ACGT]+$/i, '$1')))];
     const ids = new Set((out.vep?.vcvs || []).map((a) => String(+a.replace(/^VCV/, ''))).slice(0, 25));
     const gene0 = out.vep?.gene || gene;
@@ -425,7 +435,7 @@ async function lookupSmallVariant(t, progress, geneOverride) {
       out.gnomadError = String(e.message || e);
     }
   }
-  if (!out.hgvsCheck) out.hgvsCheck = combineChecks(await vvPromise, out);
+  if (!out.hgvsCheck) out.hgvsCheck = combineChecks(await vvPromise, out, labProteinFor(t));
   return out;
 }
 
