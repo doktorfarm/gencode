@@ -38,6 +38,46 @@ export function parseModelJson(text) {
   return tryParse(noTrailing(out));
 }
 
+/**
+ * Level 1 grid (observation / interpretation / classification ≠ diagnosis). The AI prompt does not ask for it,
+ * so it is built here from what the report itself states. Only fills fields that are empty.
+ */
+export function ensureIntegrity(c) {
+  if (!c || typeof c !== 'object') return c;
+  const pick = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : String(x || '')).trim();
+  const empty = (x) => !pick(x);
+  const ip = (c.integrityAndProvenance = c.integrityAndProvenance && typeof c.integrityAndProvenance === 'object' ? c.integrityAndProvenance : {});
+  const v = c.variant || {};
+  const cls = pick(v.classification);
+  if (empty(ip.observedFinding)) {
+    const what = [v.gene, v.transcript && !/band|prążek/i.test(v.transcript) ? v.transcript : '', v.hgvs_c, v.hgvs_p].map((x) => String(x || '').trim()).filter(Boolean);
+    const uniq = what.filter((x, i) => what.indexOf(x) === i);
+    if (uniq.length) {
+      const bits = [`Laboratorium opisuje: ${uniq.join(' ')}`];
+      if (v.genomic_grch38) bits.push(`położenie: ${v.genomic_grch38}`);
+      if (v.germlineLikelihood) bits.push(`zygotyczność/pochodzenie: ${v.germlineLikelihood}`);
+      if (pick(v.sampleSource)) bits.push(`materiał: ${pick(v.sampleSource)}`);
+      if (cls) bits.push(`klasyfikacja wg wyniku: ${cls}`);
+      const en = `Laboratory reports: ${uniq.join(' ')}${cls ? `; classification per report: ${pick({ pl: v.classification?.en || cls })}` : ''}.`;
+      ip.observedFinding = { pl: bits.join('; ') + '.', en };
+    }
+  }
+  if (empty(ip.inferredInterpretation)) {
+    const inh = pick(c.inheritanceMode);
+    const verdict = pick(c.q2Analysis?.verdictBanner);
+    const pl = [inh && `Sposób dziedziczenia: ${inh}.`, verdict].filter(Boolean).join(' ');
+    if (pl) ip.inferredInterpretation = { pl, en: [c.inheritanceMode?.en && `Inheritance: ${c.inheritanceMode.en}.`, c.q2Analysis?.verdictBanner?.en].filter(Boolean).join(' ') || pl };
+  }
+  // the boundary statement itself; a database note already there (e.g. "checked live …") is kept after it
+  const bnd = ip.classificationVsDiagnosis && typeof ip.classificationVsDiagnosis === 'object' ? ip.classificationVsDiagnosis : { pl: pick(ip.classificationVsDiagnosis), en: '' };
+  if (!/rozpozna|nie pacjenta|OFFLINE/i.test(bnd.pl || '')) {
+    const plB = `${cls ? `Klasyfikacja „${cls}” opisuje wariant, nie pacjenta.` : 'Klasyfikacja opisuje wariant, nie pacjenta.'} Rozpoznanie choroby wymaga zgodności z objawami i wywiadem rodzinnym — ocenia lekarz genetyk.`;
+    const enB = 'The classification describes the variant, not the patient. A diagnosis requires a match with the clinical picture and family history — assessed by a clinical geneticist.';
+    ip.classificationVsDiagnosis = { pl: `${plB} ${bnd.pl || ''}`.trim(), en: `${enB} ${bnd.en || ''}`.trim() };
+  }
+  return c;
+}
+
 export class AiProxyError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; Object.assign(this, info); }
 }
@@ -130,6 +170,7 @@ async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }
       en: `The AI answer was cut off (length limit) — part of the write-up may be incomplete. ${typeof prev === 'object' ? prev.en || '' : prev}`.trim()
     };
   }
+  ensureIntegrity(parsed);
   fillEnglish(parsed);
   parsed.rawText = { pl: text || '', en: text || '' };
   parsed._aiRemaining = meta.remaining;
