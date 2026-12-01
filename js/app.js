@@ -1388,7 +1388,14 @@ class ClinicalGeneticsWorkspace {
     // Variant
     const placeholder = (x) => !x || x === '—' || /^Gen \/ Locus$|nieodczytany|Wariant z opisu/i.test(x);
     const varTxt = [v.gene, v.hgvs_c, v.hgvs_p].filter((x) => !placeholder(x)).join(' ') || (pl ? 'nie znaleziono wariantu w opisie' : 'no variant found in the text');
-    const where = [v.transcript && v.transcript !== '—' ? v.transcript : '', v.genomic_grch38 && v.genomic_grch38 !== '—' ? v.genomic_grch38 : ''].filter(Boolean).join(' • ');
+    // the transcript field comes from the AI, which sometimes adds a genome build the report never gave;
+    // the build shown is the one in the position field (set by the live check: given or inferred)
+    const noBuild = (x) => String(x || '').replace(/\s*[(\[]\s*(GRCh3[78]|hg19|hg38)\s*[)\]]/gi, '').trim();
+    const digits = (x) => String(x || '').replace(/[^0-9]/g, '');
+    const trTxt = v.transcript && v.transcript !== '—' ? noBuild(v.transcript) : '';
+    const posTxt = v.genomic_grch38 && v.genomic_grch38 !== '—' ? v.genomic_grch38 : '';
+    const sameSpot = trTxt && posTxt && digits(trTxt) && digits(posTxt).startsWith(digits(trTxt).slice(0, 14));
+    const where = [sameSpot ? '' : trTxt, posTxt].filter(Boolean).join(' • ');
     row(pl ? 'Wariant' : 'Variant', `<b>${esc(varTxt || '—')}</b>${v.germlineLikelihood ? ` <span class="gc-ev-muted">• ${esc(v.germlineLikelihood)}</span>` : ''}${where ? `<div class="gc-ev-muted">${esc(where)}${checked && live.vep ? ` ${tag('db')}` : ''}</div>` : ''}${vvBadge(vvList[0]?.hgvsCheck)}${vvP(vvList[0]?.hgvsCheck)}`, vvList[0]?.hgvsCheck?.status === 'invalid' ? 'none' : fromText);
 
     // ClinVar
