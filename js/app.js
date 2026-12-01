@@ -15,9 +15,9 @@ import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, ai
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=7';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=23';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=24';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=11';
+import { requestReview, reviewAvailable } from './review.js?v=12';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -1347,7 +1347,8 @@ class ClinicalGeneticsWorkspace {
     }
     if (genoEl) {
       const rk = String(scenarioObj.risk || '').trim();
-      genoEl.textContent = member.proband && /^\d{1,3}\s?%$/.test(rk)
+      // proband: a bare percentage, or a parent label written onto the proband by older versions, says nothing true
+      genoEl.textContent = member.proband && (/^\d{1,3}\s?%$/.test(rk) || /nosiciel obligatoryjny/i.test(rk))
         ? (this.lang === 'pl' ? `Nosiciel wariantu (z wyniku)${this.activeCase.variant?.germlineLikelihood ? ` — ${this.activeCase.variant.germlineLikelihood}` : ''}` : 'Carries the variant (per report)')
         : rk || '—';
     }

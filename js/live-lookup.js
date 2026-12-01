@@ -877,7 +877,7 @@ function rewriteForScenario(c, live) {
   const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
   if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counsel] };
   for (const m of c.pedigreeMembers || []) {
-    if (/^II-[12]$/.test(m.id || '') && F.parents) {
+    if (isParent(m, c) && F.parents) {
       m.testMethod = { pl: F.parents.test, en: m.testMethod?.en || '' };
       if (m.riskByScenario?.pending) m.riskByScenario.pending.risk = F.parents.risk;
       m.phenotype = 'unknown';
@@ -1221,11 +1221,20 @@ function applyInheritance(c, live) {
   // parents in the generated pedigree
   for (const m of c.pedigreeMembers || []) {
     const pend = m.riskByScenario?.pending;
-    if (!pend || !/^II-[12]$/.test(m.id || '')) continue;
+    if (!pend || !isParent(m, c)) continue;
     if (c.inheritanceClass === 'AR' || c.inheritanceClass === 'DIGENIC') pend.risk = 'Nosiciel obligatoryjny (AR)';
     else if (c.inheritanceClass === 'AD') pend.risk = '50% / Etap 2';
     else if (!d) pend.risk = 'Do ustalenia';
   }
+}
+
+/** A parent in the pedigree: never the proband; named as a parent, or II-1/II-2 in the offline layout (proband in III). */
+function isParent(m, c) {
+  if (!m || m.proband) return false;
+  const name = `${m.name?.pl || ''} ${m.name?.en || ''} ${m.label || ''}`;
+  if (/ojciec|matka|rodzic|father|mother|parent/i.test(name)) return true;
+  const proband = (c.pedigreeMembers || []).find((x) => x.proband);
+  return /^II-[12]$/.test(m.id || '') && /^III/.test(proband?.id || proband?.gen || '');
 }
 
 /** Writes the live results into the case (only fields backed by a database response). */
