@@ -15,7 +15,7 @@ import { analyzeClinicalCase, aiProxyEnabled, aiRemaining, AiProxyError } from '
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=6';
 import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=11';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=12';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=4';
 import { redactImage } from './image-redact.js?v=3';
 
@@ -1354,6 +1354,30 @@ class ClinicalGeneticsWorkspace {
     const cvId = cv.variationId && cv.variationId !== '—' ? (cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${esc(cv.variationId)}</a>` : esc(cv.variationId)) : '';
     const stars = (String(cv.stars || '').match(/★+/) || [''])[0];
     row('ClinVar', checked ? `<b>${esc(String(cv.significance || '—').split(' — ')[0])}</b> ${stars ? `<span class="gc-ev-stars">${stars}</span>` : ''} ${cvId}` : `<span class="gc-ev-muted">${esc(cv.significance || (pl ? 'nie sprawdzono' : 'not checked'))}</span>`, checked && cvId ? 'db' : checked ? 'db' : 'none');
+
+    // further variants (each checked on its own)
+    const vs = Array.isArray(sci.variants) ? sci.variants : [];
+    if (vs.length > 1) {
+      for (const x of vs.slice(1)) {
+        const xUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(x.clinvar?.url || '') ? x.clinvar.url : '';
+        const xId = x.clinvar ? (xUrl ? `<a href="${xUrl}" target="_blank" rel="noopener">${esc(x.clinvar.accession)}</a>` : esc(x.clinvar.accession)) : '';
+        row(
+          `${pl ? 'Wariant' : 'Variant'} ${x.n}`,
+          `<b>${esc([x.gene, x.hgvsc, x.hgvsp].filter(Boolean).join(' '))}</b>${x.error ? ` <span class="gc-ev-muted">(${pl ? 'nie rozpoznano w VEP' : 'not recognised by VEP'})</span>` : ''}` +
+            `<div>ClinVar: ${x.clinvar ? `<b>${esc(x.clinvar.classification)}</b> ${'★'.repeat(x.clinvar.stars || 0)} ${xId}` : `<span class="gc-ev-muted">${pl ? 'nie znaleziono' : 'not found'}</span>`}` +
+            `${x.gnomadAF ? ` · gnomAD: <b>${esc(x.gnomadAF)}</b>${x.hom ? ` (${pl ? 'homozygoty' : 'homozygotes'}: ${x.hom})` : ''}` : ''}</div>` +
+            (x.ambiguous ? `<div class="gc-ev-warn">${pl ? 'gen niejasny — sprawdź w wyniku' : 'gene unclear — check the report'}</div>` : ''),
+          x.clinvar || x.vcf ? 'db' : fromText
+        );
+      }
+    }
+    if (c.compoundHet) {
+      const ch = c.compoundHet;
+      const phaseTxt = ch.phase === 'trans' ? (pl ? 'w trans — złożona heterozygota (z opisu)' : 'in trans — compound heterozygous (from report)')
+        : ch.phase === 'cis' ? (pl ? 'w cis — ten sam allel (z opisu)' : 'in cis — same allele (from report)')
+        : (pl ? 'faza nieznana — cis czy trans rozstrzyga badanie rodziców' : 'phase unknown — test the parents');
+      row(pl ? 'Układ wariantów' : 'Phase', `<b>${esc(ch.gene)}: ${esc(ch.variants.join(' + '))}</b><div class="${ch.phase === 'unknown' ? 'gc-ev-warn' : 'gc-ev-muted'}">${phaseTxt}</div>`, ch.phase === 'unknown' ? 'none' : 'lab');
+    }
 
     // gnomAD
     const gn = sci.gnomad || {};

@@ -117,32 +117,46 @@ function parseTarget(c) {
   const blob = [v.hgvs_c, v.hgvs_p, v.genomic_grch38, v.transcript, v.rsid, pick(v.consequence), c.rawText?.pl, c.rawText?.en]
     .filter(Boolean)
     .join(' \n ');
-  const hgvsC = (String(v.hgvs_c || '').match(/c\.[0-9_+*\-]+[A-Za-z0-9>_]*/) || blob.match(/c\.[0-9_+*\-]+(?:del|dup|ins|[ACGT]>[ACGT])[A-Za-z0-9]*/) || [])[0];
-  const hgvsNorm = hgvsC ? hgvsC.replace(/(del|dup)[ACGT]+$/i, '$1') : hgvsC;
   const raw = [c.rawText?.pl, c.rawText?.en].filter(Boolean).join(' \n ');
-  // Panel reports name many genes / transcripts: take the ones written right before the c. notation
-  let gene = genes.length === 1 ? genes[0] : '';
-  let nm = '';
-  const at = hgvsC ? raw.toLowerCase().indexOf(hgvsC.toLowerCase()) : -1;
-  if (at >= 0) {
+  const norm = (x) => x.replace(/(del|dup)[ACGT]+$/i, '$1');
+  // every c. notation in the report (a change type is required, so prose ranges like "c.100–200" are ignored)
+  const found = [];
+  const addC = (x, at) => { const n = norm(x); if (!found.some((f) => f.n.toLowerCase() === n.toLowerCase())) found.push({ raw: x, n, at }); };
+  for (const m of raw.matchAll(/c\.[0-9_+*\-]+(?:del|dup|ins|[ACGTacgt]>[ACGTacgt])[A-Za-z0-9]*/g)) addC(m[0], m.index);
+  const fieldC = (String(v.hgvs_c || '').match(/c\.[0-9_+*\-]+[A-Za-z0-9>_]*/) || [])[0];
+  if (fieldC && !found.some((f) => f.n.toLowerCase() === norm(fieldC).toLowerCase())) found.unshift({ raw: fieldC, n: norm(fieldC), at: raw.toLowerCase().indexOf(fieldC.toLowerCase()) });
+  if (!found.length) {
+    const bc = (blob.match(/c\.[0-9_+*\-]+(?:del|dup|ins|[ACGT]>[ACGT])[A-Za-z0-9]*/) || [])[0];
+    if (bc) found.push({ raw: bc, n: norm(bc), at: -1 });
+  }
+  // gene / transcript written right before one c. notation (panel reports list many)
+  const contextAt = (at) => {
+    let g0 = genes.length === 1 ? genes[0] : '';
+    let nm0 = '';
+    if (at < 0) return { gene: g0, nm: (String(v.transcript || '').match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '' };
     const before = raw.slice(Math.max(0, at - 160), at);
     let best = -1;
     for (const g of genes) {
       const re = new RegExp(`(^|[^A-Z0-9])${g.replace(/[-]/g, '\\-')}(?![A-Z0-9])`, 'gi');
       let m;
-      while ((m = re.exec(before))) if (m.index > best) { best = m.index; gene = g; }
+      while ((m = re.exec(before))) if (m.index > best) { best = m.index; g0 = g; }
     }
     // a gene from an earlier list / sentence ("Panel: BRCA1, BRCA2. Wynik: … c.x") is not tied to the variant
-    if (gene && best >= 0) {
-      const between = before.slice(best + 1 + gene.length);
-      if (/[.;:]\s|,|\n/.test(between.replace(/NM_\d+\.\d+/g, 'NM'))) gene = genes.length === 1 ? genes[0] : '';
+    if (g0 && best >= 0) {
+      const between = before.slice(best + 1 + g0.length);
+      if (/[.;:]\s|,|\n/.test(between.replace(/NM_\d+\.\d+/g, 'NM').replace(/[cp]\.\S+/g, 'x'))) g0 = genes.length === 1 ? genes[0] : '';
     }
     const nms = [...before.matchAll(/\bNM_\d+(?:\.\d+)?/g)];
-    if (nms.length) nm = nms[nms.length - 1][0];
-    if (nm && nms[nms.length - 1].index < best) nm = ''; // the transcript belongs to an earlier gene
-  } else {
-    nm = (String(v.transcript || '').match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '';
-  }
+    if (nms.length) nm0 = nms[nms.length - 1][0];
+    if (nm0 && nms[nms.length - 1].index < best) nm0 = '';
+    return { gene: g0, nm: nm0 };
+  };
+  const variants = found.slice(0, 4).map((f) => ({ hgvsC: f.n, ...contextAt(f.at) }));
+  // a later variant with no gene of its own inherits the previous one ("CFTR c.1521_1523del oraz c.350G>A")
+  for (let i = 1; i < variants.length; i++) if (!variants[i].gene && !variants[i].nm && variants[i - 1].gene && found[i].at > found[i - 1].at && found[i].at - found[i - 1].at < 120) variants[i].gene = variants[i - 1].gene;
+  const hgvsNorm = variants[0]?.hgvsC;
+  let gene = variants[0]?.gene || '';
+  let nm = variants[0]?.nm || '';
   if (!nm && genes.length <= 1) nm = (blob.match(/\bNM_\d+(?:\.\d+)?/) || [])[0] || '';
   const coord = parseCoords(blob);
   const isDup = /duplikacj|duplication|copy number gain|\bdup\b/i.test(blob) && !/delecj|deletion/i.test(blob);
@@ -153,6 +167,7 @@ function parseTarget(c) {
     gene,
     hgvsC: hgvsNorm,
     nm,
+    variants,
     cnv: coord ? { chr: coord.chr, start: coord.start, end: coord.end, isDup: coord.copies !== undefined ? coord.copies > 2 : isDup } : null,
     asmHint,
     cnvWords: !coord && /delecj|duplikacj|deletion|duplication|CNV|copy number|\bdel\(|\bdup\(/i.test(blob)
@@ -520,26 +535,36 @@ export async function liveLookup(c, onProgress = () => {}) {
   const checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
   try {
     let res;
-    if (t.hgvsC && (t.genes.length || t.nm)) {
-      if (t.gene || t.nm || t.genes.length === 1) res = await lookupSmallVariant(t, onProgress);
-      else {
-        // several genes, none clearly tied to the variant
+    if (t.hgvsC && (t.genes.length || t.nm || t.variants?.some((x) => x.nm))) {
+      const one = async (vt, tag) => {
+        const say = (s) => onProgress(tag ? `${s} — ${tag}` : s);
+        if (vt.gene || vt.nm || vt.genes.length === 1) return lookupSmallVariant(vt, say);
+        // several genes, none clearly tied to the variant: accept only an exact ClinVar hit
         const tries = [];
-        for (const g of t.genes.slice(0, 6)) {
-          const r = await lookupSmallVariant(t, (s) => onProgress(`${s} (${g})`), g);
+        for (const g of vt.genes.slice(0, 6)) {
+          const r = await lookupSmallVariant(vt, (s) => say(`${s} (${g})`), g);
           tries.push(r);
           if (r.clinvar) break;
         }
-        res = tries.find((r) => r.clinvar) || tries[0];
-        res.geneAmbiguous = !tries.some((r) => r.clinvar);
-        res.genesTried = t.genes.slice(0, 6);
+        const r = tries.find((x) => x.clinvar) || tries[0];
+        r.geneAmbiguous = !tries.some((x) => x.clinvar);
+        r.genesTried = vt.genes.slice(0, 6);
+        return r;
+      };
+      const list = t.variants?.length ? t.variants : [{ hgvsC: t.hgvsC, gene: t.gene, nm: t.nm }];
+      const results = [];
+      for (let i = 0; i < list.length; i++) {
+        results.push(await one({ ...t, ...list[i] }, list.length > 1 ? `wariant ${i + 1}/${list.length}` : ''));
       }
+      res = results[0];
+      if (results.length > 1) res.others = results.slice(1);
     }
     else if (t.cnv && t.cnv.end > t.cnv.start) res = await lookupCnv(t, onProgress);
     else res = { kind: 'none', cnvWithoutCoords: t.cnvWords, note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
     // OMIM for the genes involved: VEP gene (small), report genes in the region (CNV), else genes named in the text
     let omimGenes = [];
-    if (res.kind === 'small') omimGenes = [res.vep?.gene || t.genes[0]].filter(Boolean);
+    if (res.kind === 'small') omimGenes = [res, ...(res.others || [])].map((r) => r.vep?.gene || r.query?.split(':')[0]).filter((g) => g && !/^NM_/.test(g));
+    if (res.kind === 'small' && !omimGenes.length && t.genes[0]) omimGenes = [t.genes[0]];
     else if (res.kind === 'cnv') {
       const inRegion = res.genes?.[res.assembly] || [];
       omimGenes = t.genes.filter((g) => inRegion.some((x) => x === g || x.split('-').includes(g)));
@@ -588,6 +613,14 @@ function applyInheritance(c, live) {
   for (const r of live.omim || []) for (const p of r.phenotypes || []) if (!phen.get(p.mim)?.inheritance) phen.set(p.mim, p);
   const classes = [...phen.values()].map((p) => ({ mim: p.mim, name: p.name, cls: inhClass(p.inheritance?.en) })).filter((x) => x.cls);
   const distinct = [...new Set(classes.map((x) => x.cls))];
+  // diseases of the gene for which no inheritance is known: OMIM alone is then not conclusive
+  const unknown = [...phen.values()].filter((p) => !inhClass(p.inheritance?.en)).length;
+  const conclusive = distinct.length === 1 && unknown === 0;
+  // chromosome of the variant (from VEP / CNV): an X-linked claim for an autosomal gene (or the reverse) is impossible
+  const chrom = String(live.vep?.vcf || '').split('-')[0] || (live.cnv?.chr || '');
+  const onX = /^X$/i.test(chrom);
+  const plausible = (k) => !chrom || (k === 'XLR' || k === 'XLD' ? onX : k === 'MITO' ? true : !onX || k === 'DIGENIC');
+  const nGenes = (live.omim || []).length;
   const before = c.inheritanceSource;
   // what the analysis itself said (AI or text rules), as a class
   const priorText = `${c.inheritanceMode?.en || ''} ${c.inheritanceMode?.pl || ''}`.toLowerCase();
@@ -596,15 +629,31 @@ function applyInheritance(c, live) {
     : /x-linked|sprzężone z x/.test(priorText) ? 'XLR'
     : /recessive|recesyw|\(ar\b/.test(priorText) ? 'AR'
     : /dominant|dominuj|\(ad\b/.test(priorText) ? 'AD' : null;
-  if (distinct.length > 1 && prior && distinct.includes(prior) && c.analysisSource === 'ai') {
-    // several modes in OMIM, the AI picked one of them for this patient → keep it, say it agrees with OMIM
+  if (prior && c.analysisSource === 'ai' && !plausible(prior)) c.inheritanceConflict = { ai: prior, omim: `chromosom ${chrom}` };
+  const ch = c.compoundHet;
+  const arLike = distinct.includes('AR') ? 'AR' : distinct.includes('DIGENIC') ? 'DIGENIC' : null;
+  if (!conclusive && ch && ch.phase !== 'cis' && arLike) {
+    const d0 = INH[arLike];
+    const mims = [...new Set(classes.filter((x) => x.cls === arLike).map((x) => `#${x.mim}`))].join(', ');
+    c.inheritanceMode = {
+      pl: `${d0.pl} — dwa warianty w ${ch.gene} (${ch.phase === 'trans' ? 'w trans' : 'faza nieznana'}), choroby AR wg OMIM ${mims}`,
+      en: `${d0.en} — two variants in ${ch.gene} (${ch.phase === 'trans' ? 'in trans' : 'phase unknown'}), AR diseases per OMIM ${mims}`
+    };
+    c.inheritanceClass = arLike;
+    c.inheritanceSource = 'omim';
+    distinct.splice(0, distinct.length, arLike);
+  } else if (!conclusive && phen.size && prior && c.analysisSource === 'ai' && plausible(prior) && (distinct.includes(prior) || unknown > 0)) {
+    // OMIM is not conclusive for this gene and the AI picked a mode for this patient → keep it, say how it relates to OMIM
     const d0 = INH[prior];
+    const agree = distinct.includes(prior);
     const mims = [...new Set(classes.filter((x) => x.cls === prior).map((x) => `#${x.mim}`))].join(', ');
-    c.inheritanceMode = { pl: `${d0.pl} — wskazane przez AI, zgodne z OMIM ${mims} (gen ma też choroby o innym dziedziczeniu)`, en: `${d0.en} — chosen by AI, consistent with OMIM ${mims}` };
+    c.inheritanceMode = agree
+      ? { pl: `${d0.pl} — wskazane przez AI, zgodne z OMIM ${mims} (gen ma też choroby o innym dziedziczeniu)`, en: `${d0.en} — chosen by AI, consistent with OMIM ${mims}` }
+      : { pl: `${d0.pl} — wskazane przez AI (OMIM nie podaje dziedziczenia dla części chorób genu)`, en: `${d0.en} — chosen by AI (OMIM gives no inheritance for some diseases of the gene)` };
     c.inheritanceClass = prior;
-    c.inheritanceSource = 'ai+omim';
+    c.inheritanceSource = agree ? 'ai+omim' : 'ai';
     distinct.splice(0, distinct.length, prior);
-  } else if (distinct.length === 1) {
+  } else if (conclusive) {
     const k = distinct[0];
     const d = INH[k];
     const mims = [...new Set(classes.map((x) => `#${x.mim}`))].join(', ');
@@ -612,14 +661,15 @@ function applyInheritance(c, live) {
     c.inheritanceClass = k;
     c.inheritanceSource = 'omim';
     if (prior && prior !== k && c.analysisSource === 'ai') c.inheritanceConflict = { ai: prior, omim: k };
-  } else if (distinct.length > 1) {
-    const list = distinct.join(' / ');
+
+  } else if (distinct.length >= 1) {
+    const list = [...distinct, ...(unknown ? [`${unknown}× nieznane`] : [])].join(' / ');
     const zyg = String(c.variant?.germlineLikelihood || '').toLowerCase();
     const hint = /hetero/.test(zyg) && !/złożon|compound/.test(zyg)
       ? ' Heterozygota: dla chorób AR — nosicielstwo, dla chorób AD — możliwa choroba.'
       : /homo/.test(zyg) ? ' Homozygota: istotne zwłaszcza choroby AR.' : '';
     c.inheritanceMode = {
-      pl: `Nieustalone — gen związany z chorobami o różnym dziedziczeniu (${list}) wg OMIM; zależy od rozpoznania.${hint}`,
+      pl: `Nieustalone — ${nGenes > 1 ? 'geny związane' : 'gen związany'} z chorobami o różnym dziedziczeniu (${list}) wg OMIM; zależy od rozpoznania.${hint}`,
       en: `Undetermined — gene linked to diseases with different inheritance (${list}) per OMIM; depends on the diagnosis.`
     };
     c.inheritanceClass = null;
@@ -884,6 +934,56 @@ export function applyLiveData(c, live) {
       String(cvd.en || '').replace(/ClinVar, gnomAD and ACMG criteria were NOT checked/, `ClinVar and ${live.kind === 'cnv' ? 'Ensembl' : 'gnomAD'} were checked live (${live.checkedAt}, Level 3); ACMG criteria were not assessed`) ||
         `ClinVar/${live.kind === 'cnv' ? 'Ensembl' : 'gnomAD'} were checked live (${live.checkedAt}); ACMG criteria were not assessed automatically.`
     );
+  }
+  // further variants in the same report (e.g. compound heterozygosity)
+  if (live.kind === 'small') {
+    const all = [live, ...(live.others || [])];
+    c.scienceAnalysis.variants = all.map((r, i) => ({
+      n: i + 1,
+      query: r.query,
+      gene: r.vep?.gene || r.query.split(':')[0],
+      hgvsc: (r.vep?.hgvsc || '').split(':')[1] || r.query.split(':')[1],
+      hgvsp: r.vep?.hgvsp || '',
+      transcript: r.vep?.transcript || '',
+      vcf: r.vep?.vcf || '',
+      consequence: r.vep?.consequence || '',
+      clinvar: r.clinvar ? { accession: r.clinvar.accession, classification: r.clinvar.classification, stars: r.clinvar.stars, url: r.clinvar.url } : null,
+      gnomadAF: r.gnomad ? (r.gnomad.found ? fmtAf(r.gnomad.af) : 'nieobecny') : '',
+      hom: r.gnomad?.found ? r.gnomad.hom : null,
+      ambiguous: !!r.geneAmbiguous,
+      error: r.vepError || ''
+    }));
+    for (const r of live.others || []) {
+      sources.push({ db: 'Ensembl VEP', version: 'wariant dodatkowy', id: r.vep?.vcf || r.query, status: r.vep ? `${r.query} • sprawdzono ${when}` : `Nie rozpoznano ${r.query}` });
+      sources.push({ db: 'ClinVar', version: 'wariant dodatkowy', id: r.clinvar?.accession || r.query, status: r.clinvar ? `${r.clinvar.classification} • sprawdzono ${when}` : `Nie znaleziono — sprawdzono ${when}` });
+      if (r.geneAmbiguous) notes.push(`Nie wiadomo, którego genu dotyczy ${r.query.split(':')[1]} — sprawdź w wyniku.`);
+    }
+    // two (or more) variants in one gene → compound heterozygosity question (phase)
+    const byGene = {};
+    for (const x of c.scienceAnalysis.variants) if (x.gene && !/^NM_/.test(x.gene)) (byGene[x.gene] = byGene[x.gene] || []).push(x);
+    const gene2 = Object.keys(byGene).find((g) => byGene[g].length >= 2);
+    if (gene2) {
+      const txt = `${c.rawText?.pl || ''} ${c.rawText?.en || ''}`;
+      const phase = /\bw\s+trans\b|\btrans\b|na\s+różnych\s+allelach|in\s+trans|złożon\p{L}*\s+heterozygot|compound\s+heterozyg/iu.test(txt)
+        ? 'trans'
+        : /\bw\s+cis\b|\bcis\b|na\s+tym\s+samym\s+allelu|in\s+cis/i.test(txt) ? 'cis' : 'unknown';
+      c.compoundHet = { gene: gene2, variants: byGene[gene2].map((x) => x.hgvsc), phase };
+      notes.push(
+        phase === 'trans'
+          ? `Dwa warianty w genie ${gene2} opisane jako w trans (złożona heterozygota) — istotne dla chorób autosomalnie recesywnych.`
+          : phase === 'cis'
+            ? `Dwa warianty w genie ${gene2} opisane jako w cis (ten sam allel) — drugi allel może być prawidłowy; dla chorób AR to zwykle nosicielstwo.`
+            : `Dwa warianty w genie ${gene2}, faza nieznana (cis czy trans?) — dla chorób AR rozstrzyga ją badanie rodziców (segregacja).`
+      );
+      sources.push({ db: 'Układ wariantów', version: gene2, id: c.compoundHet.variants.join(' + '), status: phase === 'trans' ? 'w trans (z opisu)' : phase === 'cis' ? 'w cis (z opisu)' : 'Faza nieznana — zbadaj rodziców' });
+    }
+    // re-attach notes that were collected after the first write
+    if (notes.length) {
+      const prev = c.integrityAndProvenance.uncertaintyNote || {};
+      const plPrev = String(prev.pl || '');
+      const add = notes.filter((n) => !plPrev.includes(n));
+      if (add.length) c.integrityAndProvenance.uncertaintyNote = both(`${add.join(' ')} ${plPrev}`.trim(), `${add.join(' ')} ${prev.en || ''}`.trim());
+    }
   }
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
   applyInheritance(c, live);
