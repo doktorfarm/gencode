@@ -160,7 +160,7 @@ describe('kontrakt kodów błędów: worker gencode-ai ↔ app.js (analiza staty
 });
 
 describe('ryzyko: nie-AI błąd w trakcie analizy', () => {
-  test('wyjątek spoza AI (np. w sprawdzeniu baz) nie powinien po cichu pokazać przypadku demonstracyjnego', { todo: 'app.js:855-869 — w trybie bez ?role= (klasyczne demo) catch ładuje CASES_DATA[DEFAULT_CASE_ID] (NF1) zamiast komunikatu; w trybie role=clinician jest showCaseError()' }, async () => {
+  test('wyjątek spoza AI (np. w sprawdzeniu baz) nie powinien po cichu pokazać przypadku demonstracyjnego', async () => {
     const app = makeApp();
     app.runLiveLookup = async () => { throw new Error('nieoczekiwany błąd'); };
     const body = JSON.stringify({ variant: { gene: 'BRCA1' }, q2Analysis: { verdictBanner: { pl: 'x' } } });

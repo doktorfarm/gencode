@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' https://esm.sh https://generativelanguage.googleapis.com https://gencode-ai.krzysztofgolacki.workers.dev https://gencode-omim.krzysztofgolacki.workers.dev https://rest.ensembl.org https://grch37.rest.ensembl.org https://eutils.ncbi.nlm.nih.gov https://gnomad.broadinstitute.org https://api-v3.monarchinitiative.org https://rest.variantvalidator.org; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' https://gencode-ai.krzysztofgolacki.workers.dev https://gencode-omim.krzysztofgolacki.workers.dev https://rest.ensembl.org https://grch37.rest.ensembl.org https://eutils.ncbi.nlm.nih.gov https://gnomad.broadinstitute.org https://api-v3.monarchinitiative.org https://rest.variantvalidator.org; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GenCode® Workspace</title>
   <meta name="theme-color" content="#0B1226">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=gencode9" />
-  <link rel="stylesheet" href="./theme-landing.css?v=19" />
+  <link rel="stylesheet" href="./theme-landing.css?v=20" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -683,7 +683,7 @@
               🖨️ <span data-i18n="btn_print">Drukuj / PDF</span>
             </button>
             <button id="btn-live-check" class="btn-outline-pill" type="button" hidden title="Sprawdź wariant na żywo w ClinVar, Ensembl i gnomAD">
-              🔄 <span class="gc-live-label">Sprawdź w bazach</span>
+              🔄 <span class="gc-live-label" data-i18n="live_check">Sprawdź w bazach</span>
             </button>
             <button id="btn-delete-case" class="btn-outline-pill gc-delete-case" type="button" hidden title="Usuń ten przypadek z tej przeglądarki">
               🗑️ <span class="gc-delete-label">Usuń przypadek</span>
@@ -788,7 +788,7 @@
         <div id="pedigree-anchor" class="bento-card" style="margin-bottom: 20px;">
           <div class="card-header">
             <div>
-              <span class="card-step-num" data-i18n="step_pedigree_badge">WIZUALIZACJA GENOMOWA I RODOWODOWA • POKOLENIA I–IV</span>
+              <span class="card-step-num" data-i18n="step_pedigree_badge">WIZUALIZACJA GENOMOWA I RODOWODOWA</span>
               <h3 class="card-title" data-i18n="card_pedigree_title">Interaktywny Rodowód Genetyczny (Kliknij dowolnego członka rodziny)</h3>
             </div>
             <div class="pedigree-toolbar">
@@ -831,7 +831,7 @@
              ================================================================= -->
         <div class="extend-pro-banner" id="level2-disclosure-bar">
           <div class="extend-pro-text">
-            <span class="pro-pill">POZIOM 2 • ROZSZERZONA INTERPRETACJA KLINICZNA</span>
+            <span class="pro-pill" data-i18n="level2_pill">POZIOM 2 • ROZSZERZONA INTERPRETACJA KLINICZNA</span>
             <div>
               <strong style="font-size:0.95rem; color:var(--text-primary); display:block;" data-i18n="lvl2_banner_title">
                 Interpretacja Genotyp–Fenotyp, Symulator Kaskadowy i Tabela Zaleceń Rodzinnych
@@ -919,7 +919,7 @@
              ================================================================= -->
         <div class="extend-pro-banner" id="level3-disclosure-bar" style="margin-top: 20px;">
           <div class="extend-pro-text">
-            <span class="pro-pill" style="background:#312E81;">POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA</span>
+            <span class="pro-pill" style="background:#312E81;" data-i18n="level3_pill">POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA</span>
             <div>
               <strong style="font-size:0.95rem; color:var(--text-primary); display:block;" data-i18n="lvl3_banner_title">
                 Adnotacja Molekularna (HGVS / GRCh38 / gnomAD v4.1), Domeny 3D Białka i Proweniencja Baz Danych
@@ -1073,7 +1073,7 @@
   </button>
 
   <script src="./js/ui-enhancements.js?v=6" defer></script>
-  <script type="module" src="./js/app.js?v=gencode55"></script>
+  <script type="module" src="./js/app.js?v=gencode56"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">
@@ -1084,7 +1084,7 @@
         </div>
         <button class="modal-close" type="button" data-close-share aria-label="Zamknij">✕</button>
       </div>
-      <p class="gc-share-lead" data-i18n="share_lead">Pacjent zobaczy tylko raport w prostym języku, kartę informacyjną i rodowód — bez narzędzi klinicznych. Dane są zapisane w samym linku, nie na serwerze.</p>
+      <p class="gc-share-lead" data-i18n="share_lead">Pacjent zobaczy tylko raport w prostym języku i rodowód (oraz pisemną kartę informacyjną, jeśli raport przygotowało AI) — bez narzędzi klinicznych. Dane są zapisane w samym linku, nie na serwerze.</p>
       <textarea id="share-link" class="form-textarea gc-share-link" readonly rows="3"></textarea>
       <div class="gc-share-row">
         <small id="share-size" class="gc-share-size"></small>

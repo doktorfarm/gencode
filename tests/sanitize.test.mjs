@@ -56,10 +56,10 @@ describe('sanitizeUntrustedCase', () => {
     assert.deepEqual(out.pedigreeMembers.map((m) => [m.x, m.y, m.sex]), [[12, 0, 'F'], [5, 6, 'M']]);
   });
   test('wejście null → pusty obiekt', () => assert.deepEqual(SU(null), {}));
-  test('zepsute pedigreeMembers (napis) nie powinno wywracać importu', { todo: 'sanitize.js:34 — s.pedigreeMembers.map is not a function (np. spreparowany link pacjenta); dla pliku łapie to try/catch w roles.js, dla linku/zapisu warto sprawdzić' }, () => {
+  test('zepsute pedigreeMembers (napis) nie powinno wywracać importu', () => {
     assert.doesNotThrow(() => SU({ pedigreeMembers: 'abc' }));
   });
-  test('null w pedigreeMembers nie powinien wywracać importu', { todo: 'sanitize.js:35-38 — m.x na undefined → TypeError' }, () => {
+  test('null w pedigreeMembers nie powinien wywracać importu', () => {
     assert.doesNotThrow(() => SU({ pedigreeMembers: [null] }));
   });
 });

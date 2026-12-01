@@ -11,13 +11,13 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode13';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode24';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode25';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=7';
-import { sanitizeUntrustedCase } from './sanitize.js?v=1';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=24';
+import { installRoles } from './roles.js?v=8';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=2';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=25';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=12';
+import { requestReview, reviewAvailable } from './review.js?v=13';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -43,7 +43,7 @@ const UI_TRANSLATIONS = {
     empty_pt_note: "Raport ma charakter informacyjny i nie zastępuje rozmowy z lekarzem genetykiem.",
     share_kicker: "RAPORT DLA PACJENTA",
     share_title: "Udostępnij raport pacjentowi",
-    share_lead: "Pacjent zobaczy tylko raport w prostym języku, kartę informacyjną i rodowód — bez narzędzi klinicznych. Dane są zapisane w samym linku, nie na serwerze.",
+    share_lead: "Pacjent zobaczy tylko raport w prostym języku i rodowód (oraz pisemną kartę informacyjną, jeśli raport przygotowało AI) — bez narzędzi klinicznych. Dane są zapisane w samym linku, nie na serwerze.",
     share_download: "Pobierz plik raportu",
     share_copy: "Kopiuj link",
     test_badge: "Wersja testowa",
@@ -74,6 +74,9 @@ const UI_TRANSLATIONS = {
     pcard_print: 'Drukuj kartę',
     report_heading: 'Raport adaptacyjny',
     level1_pill: 'POZIOM 1 • KLUCZOWE WNIOSKI I INTEGRALNOŚĆ KLINICZNA',
+    level2_pill: 'POZIOM 2 • ROZSZERZONA INTERPRETACJA KLINICZNA',
+    level3_pill: 'POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA',
+    live_check: 'Sprawdź w bazach',
     int_observed: 'POTWIERDZONA OBSERWACJA LABORATORYJNA',
     int_inferred: 'WNIOSKOWANIE I INTERPRETACJA KLINICZNA',
     int_boundary: 'KLASYFIKACJA PATOGENNOŚCI ≠ ROZPOZNANIE',
@@ -95,7 +98,7 @@ const UI_TRANSLATIONS = {
     patient_what_it_means_title: '💡 Co ten wynik oznacza dla Ciebie i rodziny?',
     patient_family_note_title: '👨‍👩‍👧‍👦 Wyjaśnienie sytuacji w rodzinie i niepewności',
     patient_steps_title: '✅ Najważniejsze kolejne kroki do omówienia z lekarzem',
-    step_pedigree_badge: 'WIZUALIZACJA GENOMOWA I RODOWODOWA • POKOLENIA I–IV',
+    step_pedigree_badge: 'WIZUALIZACJA GENOMOWA I RODOWODOWA',
     card_pedigree_title: 'Interaktywny Rodowód Genetyczny (Kliknij dowolnego członka rodziny)',
     ped_mode_color: 'Kolor kliniczny',
     ped_mode_bw: 'Klasyczny B&W (ISCN/Egzamin)',
@@ -152,7 +155,7 @@ const UI_TRANSLATIONS = {
     empty_pt_note: "The report is for information only and does not replace a conversation with a clinical geneticist.",
     share_kicker: "PATIENT REPORT",
     share_title: "Share the report with the patient",
-    share_lead: "The patient sees only the plain-language report, the information sheet and the pedigree — no clinical tools. The data is stored in the link itself, not on a server.",
+    share_lead: "The patient sees only the plain-language report and the pedigree (plus the written information sheet when the report was prepared by AI) — no clinical tools. The data is stored in the link itself, not on a server.",
     share_download: "Download report file",
     share_copy: "Copy link",
     test_badge: "Test version",
@@ -183,6 +186,9 @@ const UI_TRANSLATIONS = {
     pcard_print: 'Print sheet',
     report_heading: 'Adaptive report',
     level1_pill: 'LEVEL 1 • KEY FINDINGS & CLINICAL INTEGRITY',
+    level2_pill: 'LEVEL 2 • EXTENDED CLINICAL INTERPRETATION',
+    level3_pill: 'LEVEL 3 • ADVANCED BIOINFORMATIC EVIDENCE & PROVENANCE',
+    live_check: 'Check databases',
     int_observed: 'CONFIRMED LABORATORY OBSERVATION',
     int_inferred: 'CLINICAL INFERENCE & INTERPRETATION',
     int_boundary: 'PATHOGENICITY CLASS ≠ DIAGNOSIS',
@@ -204,7 +210,7 @@ const UI_TRANSLATIONS = {
     patient_what_it_means_title: '💡 What does this result mean for you and your family?',
     patient_family_note_title: '👨‍👩‍👧‍👦 Explaining family inheritance & diagnostic uncertainty',
     patient_steps_title: '✅ Most important next steps to discuss with your clinician',
-    step_pedigree_badge: 'GENOMIC & PEDIGREE VISUALIZATION • GENERATIONS I–IV',
+    step_pedigree_badge: 'GENOMIC & PEDIGREE VISUALIZATION',
     card_pedigree_title: 'Interactive Genetic Pedigree (Click any family member to inspect)',
     ped_mode_color: 'Clinical Color',
     ped_mode_bw: 'Classic Exam B&W',
@@ -868,8 +874,12 @@ class ClinicalGeneticsWorkspace {
         this.showCaseError?.();
         return;
       }
-      this.closeCaseModal();
-      this.loadCase(CASES_DATA[DEFAULT_CASE_ID], true);
+      // never show someone else's (demo) report in place of a failed analysis
+      const el = document.getElementById('gc-case-error');
+      if (el) {
+        el.textContent = this.lang === 'pl' ? 'Nie udało się przygotować raportu. Spróbuj ponownie albo wklej tekst wyniku.' : 'The report could not be prepared. Try again or paste the result text.';
+        el.hidden = false;
+      }
     } finally {
       if (runBtnLabel) {
         runBtnLabel.textContent =
@@ -989,7 +999,7 @@ class ClinicalGeneticsWorkspace {
     const text = document.getElementById('custom-case-textarea')?.value || '';
     if (!box) return;
     const L = this.lang === 'pl';
-    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const esc = escapeHtml;
     const uniq = (arr) => [...new Set(arr)];
     const hgvs = uniq((text.match(/\bc\.[0-9_+*\-]+(?:del|dup|ins|[ACGTacgt]>[ACGTacgt])[A-Za-z0-9]*/g) || []).slice(0, 4));
     const prot = uniq((text.match(/\bp\.\(?[A-Z][a-z]{2}\d+[A-Za-z*=]+[\w*]*\)?/g) || []).slice(0, 3));
@@ -1052,6 +1062,11 @@ class ClinicalGeneticsWorkspace {
     });
     this.setLevel2Expanded(this.level2Expanded);
     this.setLevel3Expanded(this.level3Expanded);
+  }
+
+  /** Built-in demo cases may carry authored HTML; everything else (uploaded, AI, links) is escaped. */
+  htmlOf(t) {
+    return CASES_DATA[this.activeCase?.id] ? String(t ?? '') : escapeHtml(t);
   }
 
   loadCase(caseData, scrollToReport = false) {
@@ -1271,7 +1286,13 @@ class ClinicalGeneticsWorkspace {
       const first = (full.match(/^.*?[.!?](\s|$)/) || [full])[0].trim();
       lead.textContent = pr.lead?.[this.lang] || first;
     }
-    if (whatItMeans) whatItMeans.textContent = pr.summary?.[this.lang] || '';
+    if (whatItMeans) {
+      // the lead already shows the first sentence: the card continues from there instead of repeating it
+      const full = pr.summary?.[this.lang] || '';
+      const first = (full.match(/^.*?[.!?](\s|$)/) || [full])[0].trim();
+      const rest = full.slice(first.length).trim();
+      whatItMeans.textContent = !pr.lead?.[this.lang] && rest ? rest : full;
+    }
     if (familyNote) familyNote.textContent = pr.hereditaryExplanation?.[this.lang] || '';
     if (reassurance) {
       reassurance.textContent =
@@ -1291,8 +1312,8 @@ class ClinicalGeneticsWorkspace {
             <div class="patient-step-item">
               <span class="patient-step-num">${idx + 1}</span>
               <div class="patient-step-content">
-                <strong>${titlePart}</strong>
-                <span>${descPart}</span>
+                <strong>${this.htmlOf(titlePart)}</strong>
+                <span>${this.htmlOf(descPart)}</span>
               </div>
             </div>
           `;
@@ -1304,6 +1325,15 @@ class ClinicalGeneticsWorkspace {
   renderPedigree() {
     const svgWrapper = document.getElementById('pedigree-svg-wrapper');
     if (!svgWrapper || !this.activeCase) return;
+    // badge names the generations actually drawn (not a fixed "I–IV")
+    const badge = document.querySelector('#pedigree-anchor .card-step-num');
+    if (badge) {
+      const ROM = ['I', 'II', 'III', 'IV', 'V'];
+      const gens = [...new Set((this.activeCase.pedigreeMembers || []).map((m) => String(m.gen || m.id || '').split('-')[0]).filter((g) => ROM.includes(g)))].sort((a, b) => ROM.indexOf(a) - ROM.indexOf(b));
+      const base = this.lang === 'pl' ? 'WIZUALIZACJA GENOMOWA I RODOWODOWA' : 'GENOMIC & PEDIGREE VISUALIZATION';
+      const word = this.lang === 'pl' ? (gens.length > 1 ? 'POKOLENIA' : 'POKOLENIE') : (gens.length > 1 ? 'GENERATIONS' : 'GENERATION');
+      badge.textContent = gens.length ? `${base} • ${word} ${gens.length > 1 ? `${gens[0]}–${gens[gens.length - 1]}` : gens[0]}` : base;
+    }
     renderPedigreeSVG(
       svgWrapper,
       this.activeCase,
@@ -1371,7 +1401,7 @@ class ClinicalGeneticsWorkspace {
     if (!box) return;
     if (!c || CASES_DATA[c.id]) { box.hidden = true; box.innerHTML = ''; return; } // demo cases keep their own layout
     const pl = this.lang === 'pl';
-    const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const esc = escapeHtml;
     const TAGS = {
       db: [pl ? 'z bazy' : 'database', 'db'],
       lab: [pl ? 'z wyniku' : 'from report', 'lab'],
@@ -1500,7 +1530,7 @@ class ClinicalGeneticsWorkspace {
     const src = c.inheritanceSource;
     const inhKind = src === 'omim' || src === 'omim-mixed' || src === 'ai+omim' || src === 'clingen' ? 'db' : src === 'ai' || (!src && c.analysisSource === 'ai') ? 'ai' : 'inferred';
     const conflict = c.inheritanceConflict ? `<div class="gc-ev-warn">${pl ? `Uwaga: AI podała ${esc(c.inheritanceConflict.ai)}, a bazy: ${esc(c.inheritanceConflict.omim)} — przyjęto dane z baz, sprawdź opis AI.` : `AI said ${esc(c.inheritanceConflict.ai)}, OMIM says ${esc(c.inheritanceConflict.omim)} — OMIM used.`}</div>` : '';
-    row(pl ? 'Dziedziczenie' : 'Inheritance', `<b>${esc(c.inheritanceMode?.[this.lang] || c.inheritanceMode?.pl || '—')}</b>${inhKind === 'inferred' ? `<div class="gc-ev-muted">${pl ? 'zgadnięte ze słów w opisie — sprawdź w wyniku lub OMIM' : 'guessed from words in the text — verify'}</div>` : ''}${conflict}`, src === 'ai+omim' ? 'ai' : inhKind);
+    row(pl ? 'Dziedziczenie' : 'Inheritance', `<b>${esc(c.inheritanceMode?.[this.lang] || c.inheritanceMode?.pl || '—')}</b>${inhKind === 'inferred' ? `<div class="gc-ev-muted">${pl ? 'wywnioskowane ze słów w opisie — sprawdź w wyniku lub OMIM' : 'guessed from words in the text — verify'}</div>` : ''}${conflict}`, src === 'ai+omim' ? 'ai' : inhKind);
 
     // ACMG
     const cls = v.classification?.[this.lang] || v.classification?.pl || '';
@@ -1543,7 +1573,7 @@ class ClinicalGeneticsWorkspace {
         <h2 id="gc-evidence-title">${pl ? 'Podsumowanie dowodów' : 'Evidence summary'}</h2>
         <span class="gc-ev-when">${when}</span>
       </div>
-      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'zgadnięte z opisu' : 'guessed'}</div>
+      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && live.checkedAt ? `<div class="gc-ev-muted">Report texts rewritten from the live database check are shown in Polish (the checked wording); labels and data are in English.</div>` : ''}
       <div class="gc-ev-rows">${rows.join('')}</div>
       ${reviewHtml}
       <div class="gc-ev-actions">
@@ -1598,8 +1628,8 @@ class ClinicalGeneticsWorkspace {
         .map(
           (item) => `
         <div class="kv-box${item.long ? ' kv-long' : ''}">
-          <span class="kv-label">${item.label}</span>
-          <span class="kv-val">${item.val}</span>
+          <span class="kv-label">${escapeHtml(item.label)}</span>
+          <span class="kv-val">${escapeHtml(item.val)}</span>
         </div>
       `
         )
@@ -1624,20 +1654,20 @@ class ClinicalGeneticsWorkspace {
     if (clinvarEl) {
       const cvId = sci.clinvar?.variationId || v.clinvar_id || '—';
       const cvUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(sci.clinvar?.url || '') ? sci.clinvar.url : '';
-      clinvarEl.innerHTML = `<strong>ClinVar (${cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${cvId}</a>` : cvId}):</strong> ${
+      clinvarEl.innerHTML = `<strong>ClinVar (${cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${escapeHtml(cvId)}</a>` : escapeHtml(cvId)}):</strong> ${escapeHtml(
         sci.clinvar?.significance || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
-      } — ${sci.clinvar?.stars || v.review_status || (this.lang === 'pl' ? 'status do weryfikacji' : 'status to verify')}`;
+      )} — ${escapeHtml(sci.clinvar?.stars || v.review_status || (this.lang === 'pl' ? 'status do weryfikacji' : 'status to verify'))}`;
     }
     if (gnomadEl) {
-      gnomadEl.innerHTML = `<strong>gnomAD v4.1 (${sci.gnomad?.variantId || v.genomic_grch38 || 'GRCh38'}):</strong> AF = ${
+      gnomadEl.innerHTML = `<strong>gnomAD v4.1 (${escapeHtml(sci.gnomad?.variantId || v.genomic_grch38 || 'GRCh38')}):</strong> AF = ${escapeHtml(
         sci.gnomad?.globalAF || (this.lang === 'pl' ? 'do weryfikacji' : 'to verify')
-      } — ${this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || ''}`;
+      )} — ${escapeHtml(this.lang === 'pl' ? sci.gnomad?.summaryPl || '' : sci.gnomad?.summaryEn || '')}`;
     }
     // In-silico predictors (Ensembl VEP plugins) — evidence only
     const predEl = document.getElementById('pro-science-predictors');
     if (predEl) {
       const pr = sci.predictors;
-      const escP = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+      const escP = escapeHtml;
       if (pr && Array.isArray(pr.rows) && pr.rows.length) {
         const pl = this.lang === 'pl';
         predEl.innerHTML = `<table class="gc-pred-table"><thead><tr><th>${pl ? 'Predyktor' : 'Predictor'}</th><th>${pl ? 'Wynik' : 'Score'}</th><th>${pl ? 'Sugerowany dowód' : 'Suggested evidence'}</th></tr></thead><tbody>${pr.rows
@@ -1662,9 +1692,9 @@ class ClinicalGeneticsWorkspace {
       const link = (mim, prefix) => (/^\d{6}$/.test(String(mim)) ? `<a href="https://omim.org/entry/${mim}" target="_blank" rel="noopener">${prefix}${mim}</a>` : '');
       structEl.innerHTML = sci.omim
         .map((r) => {
-          const head = `<strong>OMIM ${r.gene}${r.geneMim ? ` (${link(r.geneMim, '*')})` : ''}:</strong> `;
+          const head = `<strong>OMIM ${escapeHtml(r.gene)}${r.geneMim ? ` (${link(r.geneMim, '*')})` : ''}:</strong> `;
           if (!r.phenotypes?.length) return head + (pl ? 'brak chorób przypisanych do genu' : 'no diseases linked to this gene');
-          const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+          const esc = escapeHtml;
           return head + r.phenotypes
             .map((ph) => {
               const inh = pl ? ph.inheritancePl : ph.inheritanceEn;
@@ -1680,24 +1710,24 @@ class ClinicalGeneticsWorkspace {
         })
         .join('<br>');
     } else if (structEl) {
-      structEl.innerHTML = `<strong>UniProt ${sci.structural3D?.uniprot || v.uniprotId || '—'} (${
+      structEl.innerHTML = `<strong>UniProt ${escapeHtml(sci.structural3D?.uniprot || v.uniprotId || '—')} (${escapeHtml(
         sci.structural3D?.alphafoldModel || 'AlphaFold 3D'
-      }):</strong> ${
+      )}):</strong> ${escapeHtml(
         this.lang === 'pl'
           ? sci.structural3D?.therapeuticImpactPl || v.consequence?.pl || ''
           : sci.structural3D?.therapeuticImpactEn || v.consequence?.en || ''
-      }`;
+      )}`;
     }
 
     if (domainTrack && Array.isArray(sci.structural3D?.domains)) {
       domainTrack.innerHTML = sci.structural3D.domains
         .map(
           (d) => `
-        <div class="domain-seg ${d.status === 'lost' ? 'lost' : ''}" title="${
+        <div class="domain-seg ${d.status === 'lost' ? 'lost' : ''}" title="${escapeHtml(
             this.lang === 'pl' ? d.rolePl : d.roleEn
-          }">
-          <span>${d.name}</span>
-          <small style="display:block; opacity:0.8;">${d.range}</small>
+          )}">
+          <span>${escapeHtml(d.name)}</span>
+          <small style="display:block; opacity:0.8;">${escapeHtml(d.range)}</small>
         </div>
       `
         )
@@ -1717,9 +1747,9 @@ class ClinicalGeneticsWorkspace {
         .map(
           (s) => `
         <div class="gc-prov-row">
-          <span class="gc-prov-db">${s.db} <small>(${s.version})</small></span>
-          <code class="gc-prov-id">${s.id}</code>
-          <span class="gc-prov-status${/weryfik|verif|—|brak/i.test(s.status) ? ' is-pending' : ''}">${s.status}</span>
+          <span class="gc-prov-db">${escapeHtml(s.db)} <small>(${escapeHtml(s.version)})</small></span>
+          <code class="gc-prov-id">${escapeHtml(s.id)}</code>
+          <span class="gc-prov-status${/weryfik|verif|—|brak/i.test(s.status) ? ' is-pending' : ''}">${escapeHtml(s.status)}</span>
         </div>
       `
         )
@@ -1732,7 +1762,7 @@ class ClinicalGeneticsWorkspace {
     const pointsEl = document.getElementById('pro-q2-points');
 
     if (verdictEl) {
-      verdictEl.innerHTML = `<strong>${q2.verdictBanner?.[this.lang] || ''}</strong>`;
+      verdictEl.innerHTML = `<strong>${escapeHtml(q2.verdictBanner?.[this.lang] || '')}</strong>`;
     }
     if (pointsEl && Array.isArray(q2.cards)) {
       pointsEl.innerHTML = q2.cards
@@ -1741,11 +1771,11 @@ class ClinicalGeneticsWorkspace {
           return `
             <div class="reasoning-card">
               <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:var(--brand-primary); margin-bottom:3px;">
-                ${card.tag?.[this.lang] || ''}
+                ${this.htmlOf(card.tag?.[this.lang] || '')}
               </div>
-              <h4>${card.title?.[this.lang] || ''}</h4>
+              <h4>${this.htmlOf(card.title?.[this.lang] || '')}</h4>
               <ul style="padding-left:18px; margin-top:6px; font-size:0.81rem; color:var(--text-secondary); line-height:1.55;">
-                ${pts.map((p) => `<li>${p}</li>`).join('')}
+                ${pts.map((p) => `<li>${this.htmlOf(p)}</li>`).join('')}
               </ul>
             </div>
           `;
@@ -1769,7 +1799,7 @@ class ClinicalGeneticsWorkspace {
     }
     const L = this.lang === 'pl' ? 'pl' : 'en';
     const t = (o) => (o && (o[L] || o.pl)) || '';
-    const esc = (x) => String(x).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+    const esc = escapeHtml;
     document.getElementById('pcard-title').textContent = t(pc.title);
     document.getElementById('pcard-subtitle').textContent = t(pc.subtitle);
     document.getElementById('pcard-footer').textContent = t(pc.footer);
@@ -1888,7 +1918,7 @@ class ClinicalGeneticsWorkspace {
     const what = [v.gene, v.hgvs_c].filter(Boolean).join(' ') || (this.lang === 'pl' ? 'zmiana' : 'the variant');
     if (btnA) btnA.textContent = this.lang === 'pl' ? 'Scenariusz A: zmiana konstytucyjna (germinalna)' : 'Scenario A: constitutional (germline) change';
     if (btnB) btnB.textContent = this.lang === 'pl' ? 'Scenariusz B: zmiana wyłącznie somatyczna' : 'Scenario B: somatic-only change';
-    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const esc = escapeHtml;
     simBox.innerHTML =
       this.simScenario !== 'somatic'
         ? this.lang === 'pl'
@@ -2000,17 +2030,17 @@ class ClinicalGeneticsWorkspace {
         const ratStr = m.clinicalRationale?.[this.lang] || '—';
 
         return `
-        <tr data-member-row="${m.id}" style="cursor:pointer;">
+        <tr data-member-row="${escapeHtml(m.id)}" style="cursor:pointer;">
           <td>
-            <strong style="color:var(--text-primary);">${m.label || m.id} — ${m.name?.[this.lang] || ''}</strong>
-            <div style="font-size:0.74rem; color:var(--text-muted);">${m.age?.[this.lang] || ''} • ${
+            <strong style="color:var(--text-primary);">${this.htmlOf(m.label || m.id)} — ${this.htmlOf(m.name?.[this.lang] || '')}</strong>
+            <div style="font-size:0.74rem; color:var(--text-muted);">${this.htmlOf(m.age?.[this.lang] || '')} • ${this.htmlOf(
           m.subLabel?.[this.lang] || ''
-        }</div>
+        )}</div>
           </td>
-          <td>${m.condition?.[this.lang] || ''}</td>
+          <td>${this.htmlOf(m.condition?.[this.lang] || '')}</td>
           <td><span class="badge ${pInfo.cls}">${pInfo[this.lang]}</span></td>
-          <td style="font-weight:500; color:var(--text-primary);">${testStr}</td>
-          <td>${ratStr}</td>
+          <td style="font-weight:500; color:var(--text-primary);">${this.htmlOf(testStr)}</td>
+          <td>${this.htmlOf(ratStr)}</td>
         </tr>
       `;
       })

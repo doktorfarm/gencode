@@ -94,11 +94,11 @@ describe('parseTarget — co sprawdzić w bazach', () => {
     assert.equal(t.cnvWords, true);
     assert.equal(t.hgvsC, undefined);
   });
-  test('„GEN NM_…: c.” w opisie z kilkoma genami powinno przypisać gen do wariantu', { todo: 'live-lookup.js:148 — „: ” po transkrypcie traktowane jak koniec zdania → gene "" (dalej ratuje to tylko NM_)' }, () => {
+  test('„GEN NM_…: c.” w opisie z kilkoma genami powinno przypisać gen do wariantu', () => {
     const t = pt({ variant: { gene: 'BRCA1 / BRCA2' }, rawText: { pl: 'Analizowano BRCA1 i BRCA2. Wynik: BRCA2 NM_000059.4: c.5946del p.(Ser1982ArgfsTer22)' } });
     assert.equal(t.gene, 'BRCA2');
   });
-  test('„GEN: c.” (bez transkryptu) w opisie z kilkoma genami powinno przypisać gen', { todo: 'live-lookup.js:148 — jak wyżej; bez NM_ aplikacja zgaduje gen kolejnymi zapytaniami do ClinVar' }, () => {
+  test('„GEN: c.” (bez transkryptu) w opisie z kilkoma genami powinno przypisać gen', () => {
     const t = pt({ variant: { gene: 'BRCA1 / BRCA2' }, rawText: { pl: 'Analizowano geny BRCA1 i BRCA2. Wynik: BRCA2: c.5946del' } });
     assert.equal(t.gene, 'BRCA2');
   });
@@ -156,7 +156,7 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     assert.match(c.integrityAndProvenance.uncertaintyNote.pl, /nie zgadza się z sekwencją referencyjną/);
     for (const m of c.pedigreeMembers.filter((m) => /^II-[12]$/.test(m.id))) assert.match(m.testMethod.pl, /^Wstrzymane/);
   });
-  test('INVALID: kafelki ryzyka nie powinny pokazywać 50%, skoro interpretacja jest wstrzymana', { todo: 'live-lookup.js:1148-1219 + rewriteForScenario — dashboardTelemetry.cond2/gauge zostają „50” / „50%” mimo scenariusza INVALID' }, () => {
+  test('INVALID: kafelki ryzyka nie powinny pokazywać 50%, skoro interpretacja jest wstrzymana', () => {
     const live = small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]), hgvsCheck: { status: 'invalid', reason: 'reference mismatch' } });
     const c = applyLiveData(offline('Gen BRCA1 c.68_69del, heterozygota.'), live);
     assert.equal(c.dashboardTelemetry.cond2.val, '—');
@@ -222,7 +222,7 @@ describe('złożona heterozygota (dwa warianty w jednym genie)', () => {
     assert.equal(c.compoundHet.phase, 'cis');
     assert.notEqual(c.scenario, 'AR_AFFECTED');
   });
-  test('„na tym samym allelu (wykluczono układ trans)” to faza cis', { todo: 'live-lookup.js:1508 — regex trans sprawdzany przed cis; słowo „trans” w zaprzeczeniu daje phase="trans" → AR_AFFECTED' }, () => {
+  test('„na tym samym allelu (wykluczono układ trans)” to faza cis', () => {
     const c = applyLiveData(offline('CFTR c.1521_1523del oraz c.350G>A na tym samym allelu (wykluczono układ trans).'), cfCompound());
     assert.equal(c.compoundHet.phase, 'cis');
   });
@@ -233,7 +233,7 @@ describe('brak danych z baz — nic nie jest zmyślane', () => {
     const c = applyLiveData(offline('Wynik opisowy bez nazwy genu.'), { kind: 'none', checkedAt: '2026-12-01 10:00', note: '' });
     assert.match(c.scienceAnalysis.clinvar.significance, /^nie sprawdzono/);
     assert.equal(c.inheritanceSource, 'inferred');
-    assert.match(c.inheritanceMode.pl, /zgadnięte z opisu, niepotwierdzone$/);
+    assert.match(c.inheritanceMode.pl, /wywnioskowane z opisu, niepotwierdzone$/);
     assert.equal(c.dashboardTelemetry.cond2.val, '—');
     assert.equal(c.badge.pl, 'Dziedziczenie niepotwierdzone');
   });

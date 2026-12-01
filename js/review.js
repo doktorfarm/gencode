@@ -4,7 +4,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
-import { proxyState } from './live-lookup.js?v=24';
+import { proxyState } from './live-lookup.js?v=25';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');

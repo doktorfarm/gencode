@@ -145,7 +145,9 @@ function parseTarget(c) {
     // a gene from an earlier list / sentence ("Panel: BRCA1, BRCA2. Wynik: … c.x") is not tied to the variant
     if (g0 && best >= 0) {
       const between = before.slice(best + 1 + g0.length);
-      if (/[.;:]\s|,|\n/.test(between.replace(/NM_\d+\.\d+/g, 'NM').replace(/[cp]\.\S+/g, 'x'))) g0 = genes.length === 1 ? genes[0] : '';
+      // "BRCA2: c.…" / "BRCA2 NM_…: c.…" — a colon right after the gene or its transcript still ties them together
+      const btw = between.replace(/NM_\d+\.\d+/g, 'NM').replace(/[cp]\.\S+/g, 'x').replace(/^\s*(?:\(?\s*NM\s*\)?)?\s*:?\s*/, '');
+      if (/[.;:]\s|,|\n/.test(btw)) g0 = genes.length === 1 ? genes[0] : '';
     }
     const nms = [...before.matchAll(/\bNM_\d+(?:\.\d+)?/g)];
     if (nms.length) nm0 = nms[nms.length - 1][0];
@@ -786,6 +788,9 @@ function rewriteForScenario(c, live) {
   const cvCls = (c.scienceAnalysis?.variants || []).map((x) => x.clinvar?.classification).filter(Boolean)[0] || '';
   const cvPl0 = /pathogenic/i.test(cvCls) && !/likely|conflict/i.test(cvCls) ? 'chorobotwórcz' : /likely pathogenic/i.test(cvCls) ? 'prawdopodobnie chorobotwórcz' : /benign/i.test(cvCls) ? 'łagodn' : /uncertain/i.test(cvCls) ? 'o niepewnym znaczeniu' : '';
   const cvPl = !cvPl0 || /znaczeniu/.test(cvPl0) ? cvPl0 : cvPl0 + (many ? 'e' : 'a');
+  // one gene or several (a deletion over two genes, a panel): the patient text must agree in number
+  const manyGenes = cnvGenes.length > 1 || /\s\/\s/.test(String(gene || ''));
+  const withGene = manyGenes ? 'z tymi genami' : 'z tym genem';
   const healthy = /\bzdrow|bez objaw|nosicielstw/.test(raw) && !/mukowiscydoz|choroba|objawy:/.test(raw);
   const P = {}; // patient texts
   const F = {}; // family plan: parents, sibs, proband
@@ -800,7 +805,7 @@ function rewriteForScenario(c, live) {
       counsel = 'Zapis wariantu nie zgadza się z sekwencją referencyjną — przed jakąkolwiek interpretacją i badaniami w rodzinie należy potwierdzić wynik w laboratorium.';
       break;
     case 'AR_CARRIER':
-      P.summary = `Wykryto jedną zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Choroba związana z tym genem rozwija się dopiero wtedy, gdy zmienione są obie kopie genu. Z jedną zmianą jest się zwykle zdrowym nosicielem.`;
+      P.summary = `Wykryto jedną zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Choroba związana ${withGene} rozwija się dopiero wtedy, gdy zmienione są obie kopie genu. Z jedną zmianą jest się zwykle zdrowym nosicielem.`;
       P.heredity = 'To dziedziczenie recesywne: dziecko choruje tylko wtedy, gdy dostanie zmienioną kopię genu od obojga rodziców. Jeśli partner lub partnerka też jest nosicielem, ryzyko choroby u każdego dziecka wynosi 1 na 4 (25%).';
       P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — dowiesz się, co nosicielstwo oznacza dla Ciebie i planowania rodziny.', 'Krok 2: Jeśli planujesz dzieci, rozważ badanie nosicielstwa u partnera lub partnerki.', 'Krok 3: Twoje rodzeństwo może być nosicielem (najczęściej 1 na 2) — może wykonać badanie tej samej zmiany, jeśli chce.'];
       F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (opcjonalnie)`, risk: 'Jedno z rodziców zwykle nosicielem' };
@@ -814,7 +819,7 @@ function rewriteForScenario(c, live) {
         : two
           ? `Wykryto dwie zmiany w genie ${gene} (${whatPatient})${cvPl ? `, opisywane w bazach danych jako ${cvPl}` : ''}. ${ch.phase === 'trans' ? 'Według opisu laboratorium leżą one na różnych kopiach genu (jedna od każdego z rodziców)' : 'Nie wiadomo jeszcze, czy leżą na różnych kopiach genu — to wyjaśni badanie rodziców'}.`
           : `Wykryto zmianę w obu kopiach genu ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}.`;
-      P.summary += ` Takie połączenie może tłumaczyć objawy choroby związanej z tym genem — znaczenie dla Ciebie omówi lekarz genetyk.`;
+      P.summary += ` Takie połączenie może tłumaczyć objawy choroby związanej ${withGene} — znaczenie dla Ciebie omówi lekarz genetyk.`;
       P.heredity = `To dziedziczenie recesywne: chorują osoby, które mają zmianę w obu kopiach genu (jedną od mamy, drugą od taty). Rodzice są wtedy zwykle zdrowymi nosicielami — potwierdzi to ich badanie. Jeśli tak jest, każde kolejne dziecko tych samych rodziców ma 1 na 4 (25%) szans na chorobę.${live.kind === 'cnv' && c.inheritanceClass === 'DIGENIC' ? ' Choroba wymaga utraty obu genów; ten ubytek obejmuje oba geny naraz, więc w rodzinie dziedziczy się jak jedna zmiana recesywna.' : ''}`;
       P.steps = [
         'Krok 1: Omów wynik z lekarzem genetykiem i lekarzem prowadzącym leczenie.',
@@ -836,7 +841,7 @@ function rewriteForScenario(c, live) {
       break;
     }
     case 'AD':
-      P.summary = `Wykryto zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Taka zmiana może zwiększać ryzyko choroby związanej z tym genem — nie oznacza, że choroba na pewno wystąpi. Znaczenie dla Ciebie omówi lekarz genetyk.`;
+      P.summary = `Wykryto zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Taka zmiana może zwiększać ryzyko choroby związanej ${withGene} — nie oznacza, że choroba na pewno wystąpi. Znaczenie dla Ciebie omówi lekarz genetyk.`;
       P.heredity = 'To dziedziczenie dominujące: każde dziecko osoby ze zmianą ma 1 na 2 (50%) szans, że ją odziedziczy. Zmiana mogła zostać przekazana przez jednego z rodziców albo powstać po raz pierwszy u Ciebie.';
       P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — ustali z Tobą plan opieki i ewentualnych badań kontrolnych.', 'Krok 2: Krewni pierwszego stopnia (rodzice, rodzeństwo, dzieci) mogą wykonać badanie tej konkretnej zmiany.', 'Krok 3: U dzieci badania wykonuje się zwykle dopiero wtedy, gdy wynik zmieniałby opiekę medyczną w dzieciństwie — zdecyduje o tym lekarz genetyk.'];
       F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (lub czy powstała de novo)`, risk: 'Jedno z rodziców może być nosicielem (lub de novo)' };
@@ -871,20 +876,20 @@ function rewriteForScenario(c, live) {
   }
   // write back
   const pr = (c.patientReport = c.patientReport || {});
-  pr.summary = { pl: P.summary, en: pr.summary?.en || '' };
-  pr.hereditaryExplanation = { pl: P.heredity, en: pr.hereditaryExplanation?.en || '' };
-  pr.simpleSteps = { pl: P.steps, en: pr.simpleSteps?.en || [] };
+  pr.summary = { pl: P.summary, en: P.summary }; // English is written from the same rules later; until then both show the checked text
+  pr.hereditaryExplanation = { pl: P.heredity, en: P.heredity };
+  pr.simpleSteps = { pl: P.steps, en: P.steps };
   const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
   if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counsel] };
   for (const m of c.pedigreeMembers || []) {
     if (isParent(m, c) && F.parents) {
-      m.testMethod = { pl: F.parents.test, en: m.testMethod?.en || '' };
+      m.testMethod = { pl: F.parents.test, en: F.parents.test };
       if (m.riskByScenario?.pending) m.riskByScenario.pending.risk = F.parents.risk;
       m.phenotype = 'unknown';
     }
     if (m.proband && F.proband) {
       if (F.proband.phenotype) m.phenotype = F.proband.phenotype;
-      m.testMethod = { pl: F.proband.test, en: m.testMethod?.en || '' };
+      m.testMethod = { pl: F.proband.test, en: F.proband.test };
     }
   }
   // the interpretation line states the source instead of "clinical and pedigree picture indicates"
@@ -1176,7 +1181,7 @@ function applyInheritance(c, live) {
     // no OMIM inheritance: keep what the analysis said, but say where it came from
     if (!before) c.inheritanceSource = c.analysisSource === 'ai' ? 'ai' : 'inferred';
     if (c.inheritanceSource === 'inferred') {
-      const mark = ' — zgadnięte z opisu, niepotwierdzone';
+      const mark = ' — wywnioskowane z opisu, niepotwierdzone';
       if (c.inheritanceMode?.pl && !c.inheritanceMode.pl.includes('niepotwierdzone')) {
         const short = c.inheritanceMode.pl.split(' (')[0];
         c.inheritanceMode = { pl: `${short}${mark}`, en: `${String(c.inheritanceMode.en || '').split(' (')[0]} — guessed from text, unconfirmed` };
@@ -1524,7 +1529,9 @@ export function applyLiveData(c, live) {
     for (const x of c.scienceAnalysis.variants) if (x.gene && !/^NM_/.test(x.gene)) (byGene[x.gene] = byGene[x.gene] || []).push(x);
     const gene2 = Object.keys(byGene).find((g) => byGene[g].length >= 2);
     if (gene2) {
-      const txt = `${c.rawText?.pl || ''} ${c.rawText?.en || ''}`;
+      // negated mentions ("wykluczono układ trans", "not in cis") say the opposite — drop them before reading the phase
+      const txt = `${c.rawText?.pl || ''} ${c.rawText?.en || ''}`
+        .replace(/(?:wykluczon\p{L}*|nie\s+(?:jest\s+|są\s+)?(?:w\s+)?|excluded|not\s+(?:in\s+)?)\s*(?:układ\p{L}*\s+|configuration\s+)?(?:trans|cis)\b/giu, ' ');
       const phase = /\bw\s+trans\b|\btrans\b|na\s+różnych\s+allelach|in\s+trans|złożon\p{L}*\s+heterozygot|compound\s+heterozyg/iu.test(txt)
         ? 'trans'
         : /\bw\s+cis\b|\bcis\b|na\s+tym\s+samym\s+allelu|in\s+cis/i.test(txt) ? 'cis' : 'unknown';
@@ -1549,5 +1556,11 @@ export function applyLiveData(c, live) {
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
   applyInheritance(c, live);
   refreshReportTexts(c, live, geneBefore);
+  // a variant notation that does not match the reference: interpretation is on hold, so no risk numbers either
+  if (c.hgvsInvalid) {
+    const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
+    t.cond2 = { ...(t.cond2 || {}), sub: both('wstrzymane — zapis wariantu do potwierdzenia', 'on hold — variant notation to be confirmed'), val: '—', unit: '', activeTick: 1 };
+    t.gauge = { ...(t.gauge || {}), val: '—', unit: both('wstrzymane', 'on hold'), dashArray: '0 302' };
+  }
   return c;
 }

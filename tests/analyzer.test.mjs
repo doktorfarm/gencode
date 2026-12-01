@@ -26,17 +26,17 @@ describe('parseModelJson — tolerancyjny odczyt JSON z AI', () => {
   test('sam JSON-owy array (bez obiektu) → null', () => assert.equal(P('[1,2]'), null));
 
   // --- znane słabości (odpowiedź AI z takim ucięciem/prozą przepada → błąd "truncated"/"bad_output" → plan awaryjny)
-  test('ucięty w środku KLUCZA powinien dać obiekt z wcześniejszymi polami', { todo: 'analyzer.js:27-37 — domknięcie daje {"a":"x","b"} (klucz bez wartości) → null' }, () => {
+  test('ucięty w środku KLUCZA powinien dać obiekt z wcześniejszymi polami', () => {
     assert.deepEqual(P('{"a":"x","b'), { a: 'x' });
   });
-  test('ucięty w środku literału (tru / 1.) powinien zachować wcześniejsze pola', { todo: 'analyzer.js:27-37 — literał/liczba urwana → JSON.parse pada → null' }, () => {
+  test('ucięty w środku literału (tru / 1.) powinien zachować wcześniejsze pola', () => {
     assert.ok(P('{"a":"x","b":tru'));
     assert.ok(P('{"a":"x","b":1.'));
   });
-  test('klamra w prozie PRZED obiektem nie powinna psuć odczytu', { todo: 'analyzer.js:16 — start = pierwszy "{" w tekście, np. "Uwaga {ważne}: {…}" → null' }, () => {
+  test('klamra w prozie PRZED obiektem nie powinna psuć odczytu', () => {
     assert.deepEqual(P('Uwaga {ważne}: {"a":1}'), { a: 1 });
   });
-  test('usuwanie wiszących przecinków nie powinno zmieniać treści napisów', { todo: 'analyzer.js:20 noTrailing() działa też wewnątrz napisów: "x, }" → "x}"' }, () => {
+  test('usuwanie wiszących przecinków nie powinno zmieniać treści napisów', () => {
     assert.deepEqual(P('{"a":"x, }", "b":[1,]}'), { a: 'x, }', b: [1] });
   });
 });
@@ -65,7 +65,7 @@ describe('ensureIntegrity — Poziom 1 z pól wyniku', () => {
     c.variant.genomic_grch38 = 'chr17:43124027';
     assert.doesNotMatch(E(c).integrityAndProvenance.observedFinding.pl, /położenie/);
   });
-  test('nie dubluje położenia przy zapisie NC_0000NN.x:g.', { todo: 'analyzer.js:62 — porównanie samych cyfr: „chr17:43124027” → 1743124027, a NC_000017.11:g.43124027 → …171143124027 → położenie doklejone drugi raz' }, () => {
+  test('nie dubluje położenia przy zapisie NC_0000NN.x:g.', () => {
     const c = base();
     c.variant.hgvs_c = 'NC_000017.11:g.43124027del';
     c.variant.genomic_grch38 = 'chr17:43124027';
@@ -109,7 +109,7 @@ describe('ensureIntegrity — Poziom 1 z pól wyniku', () => {
     assert.equal(ip.observedFinding, undefined);
     assert.match(ip.classificationVsDiagnosis.pl, /opisuje wariant, nie pacjenta/);
   });
-  test('granica jako NAPIS z AI ze słowem „rozpoznano” powinna zostać zamieniona na pełne zdanie granicy', { todo: 'analyzer.js:77-78 — regex /rozpozna/ trafia w „Nie rozpoznano…”; pole zostaje stringiem bez zdania granicy' }, () => {
+  test('granica jako NAPIS z AI ze słowem „rozpoznano” powinna zostać zamieniona na pełne zdanie granicy', () => {
     const c = base();
     c.integrityAndProvenance = { classificationVsDiagnosis: 'Nie rozpoznano wariantu w bazach.' };
     const b = E(c).integrityAndProvenance.classificationVsDiagnosis;
@@ -180,10 +180,10 @@ describe('analyzeOfflineGeneralGenetics — analiza lokalna (bez AI)', () => {
     const g = O('Panel NGS (MLPA): geny PALB2, BRCA2 i ATM. PALB2:c.509_510del').variant.gene.split(' / ');
     assert.deepEqual([...g].sort(), ['ATM', 'BRCA2', 'PALB2']);
   });
-  test('kolejność genów powinna być jak w tekście', { todo: 'analyzer.js:319-322 — geny z listy „geny A, B i C” dostają indeks słowa „geny”, a geny z listy stałej własny indeks → „PALB2 / ATM / BRCA2”' }, () => {
+  test('kolejność genów powinna być jak w tekście', () => {
     assert.equal(O('Panel NGS (MLPA): geny PALB2, BRCA2 i ATM. PALB2:c.509_510del').variant.gene, 'PALB2 / BRCA2 / ATM');
   });
-  test('ucięcie odpowiedzi AI w środku klucza gubi cały raport (dowód w realnym przepływie)', { todo: 'analyzer.js:27-37 + :162-165 — ucięty po `"summary":{"` → parseModelJson null → AiProxyError("truncated") mimo kompletnego rdzenia' }, async () => {
+  test('ucięcie odpowiedzi AI w środku klucza gubi cały raport (dowód w realnym przepływie)', async () => {
     // ten sam scenariusz co w analyzeClinicalCase poniżej, tylko na samej funkcji
     const s = JSON.stringify({ variant: { gene: 'BRCA1' }, q2Analysis: { verdictBanner: { pl: 'x' } }, patientReport: { summary: { pl: 'abc' } } });
     assert.ok(P(s.slice(0, s.indexOf('"pl":"abc') + 1))?.variant);
@@ -198,7 +198,7 @@ describe('analyzeOfflineGeneralGenetics — analiza lokalna (bez AI)', () => {
     const r = O('Gen BRCA1 c.68_69del p.(Glu23ValfsTer17), heterozygota. DNA wyizolowano z osocza (plasma).');
     assert.match(r.inheritanceMode.pl, /^Autosomalne dominujące/);
   });
-  test('nagłówek wielkimi literami („WYNIK:”, „OPIS:”) nie jest genem', { todo: 'analyzer.js:323 — /\\b([A-Z][A-Z0-9-]{1,11}):\\s?(?:NM_|c\\.)/ dodaje „WYNIK”/„OPIS” jako gen → „WYNIK / CFTR”' }, () => {
+  test('nagłówek wielkimi literami („WYNIK:”, „OPIS:”) nie jest genem', () => {
     assert.equal(O('WYNIK: NM_000492.4(CFTR):c.1521_1523del p.(Phe508del), homozygota.').variant.gene, 'CFTR');
     assert.equal(O('Badanie panelowe. OPIS: c.1A>G w genie GJB2.').variant.gene, 'GJB2');
   });

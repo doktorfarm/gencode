@@ -12,30 +12,107 @@ export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
  * removes trailing commas and, for an answer cut off at the end, closes open strings/brackets.
  */
 export function parseModelJson(text) {
-  let t = String(text || '').replace(/^\uFEFF/, '').replace(/```(?:json)?/gi, '').trim();
-  const start = t.indexOf('{');
-  if (start < 0) return null;
-  t = t.slice(start);
+  const t = String(text || '').replace(/^﻿/, '').replace(/```(?:json)?/gi, '').trim();
   const tryParse = (x) => { try { return JSON.parse(x); } catch (e) { return null; } };
-  const noTrailing = (x) => x.replace(/,\s*([}\]])/g, '$1');
-  // 1) as is / up to the last closing brace
-  let v = tryParse(t) || tryParse(noTrailing(t));
-  if (v) return v;
-  const end = t.lastIndexOf('}');
-  if (end > 0) { v = tryParse(t.slice(0, end + 1)) || tryParse(noTrailing(t.slice(0, end + 1))); if (v) return v; }
-  // 2) truncated answer: close what is open (strings, arrays, objects)
-  let out = '', stack = [], inStr = false, esc = false;
-  for (const ch of t) {
-    out += ch;
-    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
-    if (ch === '"') inStr = true;
-    else if (ch === '{' || ch === '[') stack.push(ch);
-    else if (ch === '}' || ch === ']') stack.pop();
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const starts = [];
+  for (let i = 0; i < t.length && starts.length < 20; i++) if (t[i] === '{') starts.push(i);
+  // from each "{" in turn (prose before the object may contain braces):
+  // 1) a complete object, as is or without trailing commas; 2) a cut-off answer, repaired
+  for (const st of starts) {
+    const s = t.slice(st);
+    const end = s.lastIndexOf('}');
+    for (const cand of [s, end > 0 ? s.slice(0, end + 1) : null]) {
+      if (!cand) continue;
+      const v = tryParse(cand) || tryParse(stripTrailingCommas(cand));
+      if (isObj(v)) return v;
+    }
+    const r = repairTruncated(s);
+    if (isObj(r) && Object.keys(r).length) return r;
   }
-  if (inStr) out += '"';
-  out = out.replace(/,\s*$/, '').replace(/:\s*$/, ': null');
-  while (stack.length) out += stack.pop() === '{' ? '}' : ']';
-  return tryParse(noTrailing(out));
+  return null;
+}
+
+/** Removes "," before "}" / "]" outside strings only (text inside strings stays as written). */
+function stripTrailingCommas(s) {
+  let out = '', inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { out += ch; if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; out += ch; continue; }
+    if (ch === ',') { const rest = s.slice(i + 1).match(/^\s*([}\]])/); if (rest) continue; }
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * JSON-aware repair: walks the text with a small state machine (object: key → colon → value → comma; array: value → comma),
+ * remembers the last point where a value was complete, cuts there and closes the open containers.
+ * A string value cut in the middle is kept (closed); a cut key, number or literal is dropped.
+ */
+function repairTruncated(s) {
+  const stack = []; // { t: '{' | '[', exp: 'key' | 'colon' | 'value' | 'comma' }
+  let safe = null; // { at, closers }
+  const closers = () => stack.map((c) => (c.t === '{' ? '}' : ']')).reverse().join('');
+  const valueDone = (at) => { const top = stack[stack.length - 1]; if (top) top.exp = 'comma'; safe = { at, closers: closers() }; };
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    const top = stack[stack.length - 1];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '{' || ch === '[') {
+      if (top && top.exp !== 'value') return null;
+      stack.push({ t: ch, exp: ch === '{' ? 'key' : 'value' });
+      i++; continue;
+    }
+    if (ch === '}' || ch === ']') {
+      if (!top || (ch === '}') !== (top.t === '{')) return null;
+      stack.pop();
+      valueDone(i + 1);
+      if (!stack.length) return JSON.parse(s.slice(0, i + 1));
+      i++; continue;
+    }
+    if (ch === ',') { if (!top || top.exp !== 'comma') return null; top.exp = top.t === '{' ? 'key' : 'value'; i++; continue; }
+    if (ch === ':') { if (!top || top.exp !== 'colon') return null; top.exp = 'value'; i++; continue; }
+    if (ch === '"') {
+      let j = i + 1, esc = false;
+      for (; j < s.length; j++) { if (esc) esc = false; else if (s[j] === '\\') esc = true; else if (s[j] === '"') break; }
+      if (j >= s.length) {
+        // cut inside a string: keep it only if it is a value
+        if (top && top.exp === 'value') {
+          const body = s.slice(i, esc ? s.length - 1 : s.length);
+          const fix = `${body}"${closers()}`;
+          try { return JSON.parse(s.slice(0, i) + fix); } catch (e) { /* fall back to the last complete value */ }
+        }
+        break;
+      }
+      if (!top) return null;
+      if (top.exp === 'key') top.exp = 'colon';
+      else if (top.exp === 'value') valueDone(j + 1);
+      else return null;
+      i = j + 1; continue;
+    }
+    // number or literal: complete only when a delimiter follows
+    const m = s.slice(i).match(/^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?=\s*[,}\]])/);
+    if (m && top && top.exp === 'value') { valueDone(i + m[0].length); i += m[0].length; continue; }
+    // at the very end: a whole number or literal is kept ("[1,2"), a cut one ("1.", "tru") is dropped
+    const tail = s.slice(i).trimEnd();
+    if (/^[-\d.eE+a-z]+$/.test(tail)) {
+      if (top && top.exp === 'value' && /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)$/.test(tail)) {
+        try { return JSON.parse(s.slice(0, i) + tail + closers()); } catch (e) { /* use the last complete value */ }
+      }
+      break;
+    }
+    return null; // not JSON (prose)
+  }
+  // cut right after "key": → the key stays, with no value (null)
+  const last = stack[stack.length - 1];
+  if (last && last.t === '{' && last.exp === 'value' && /:\s*$/.test(s)) {
+    try { return JSON.parse(`${s}null${closers()}`); } catch (e) { /* fall through */ }
+  }
+  if (!safe) return null;
+  try { return JSON.parse(s.slice(0, safe.at) + safe.closers); } catch (e) { return null; }
 }
 
 /**
@@ -58,8 +135,10 @@ export function ensureIntegrity(c) {
     if (uniq.length) {
       const bits = [`Laboratorium opisuje: ${uniq.join(' ')}`];
       const pos = noBuild(v.genomic_grch38);
-      const digits = (x) => x.replace(/[^0-9]/g, '');
-      if (pos && !digits(uniq.join(' ')).includes(digits(pos))) bits.push(`położenie: ${pos}`);
+      // same position already written (any notation: chr17:…, NC_000017.11:g.…): compare the coordinates themselves
+      const coords = (x) => (String(x).match(/\d{4,}/g) || []);
+      const have = new Set(coords(uniq.join(' ')));
+      if (pos && !(coords(pos).length && coords(pos).every((n) => have.has(n)))) bits.push(`położenie: ${pos}`);
       if (v.germlineLikelihood) bits.push(`zygotyczność/pochodzenie: ${v.germlineLikelihood}`);
       if (pick(v.sampleSource)) bits.push(`materiał: ${pick(v.sampleSource)}`);
       if (cls) bits.push(`klasyfikacja wg wyniku: ${cls}`);
@@ -75,7 +154,7 @@ export function ensureIntegrity(c) {
   }
   // the boundary statement itself; a database note already there (e.g. "checked live …") is kept after it
   const bnd = ip.classificationVsDiagnosis && typeof ip.classificationVsDiagnosis === 'object' ? ip.classificationVsDiagnosis : { pl: pick(ip.classificationVsDiagnosis), en: '' };
-  if (!/rozpozna|nie pacjenta|OFFLINE/i.test(bnd.pl || '')) {
+  if (!/nie pacjenta|opisuje wariant|OFFLINE|rozpoznanie (?:choroby )?wymaga/i.test(bnd.pl || '')) {
     const plB = `${cls ? `Klasyfikacja „${cls}” opisuje wariant, nie pacjenta.` : 'Klasyfikacja opisuje wariant, nie pacjenta.'} Rozpoznanie choroby wymaga zgodności z objawami i wywiadem rodzinnym — ocenia lekarz genetyk.`;
     const enB = 'The classification describes the variant, not the patient. A diagnosis requires a match with the clinical picture and family history — assessed by a clinical geneticist.';
     ip.classificationVsDiagnosis = { pl: `${plB} ${bnd.pl || ''}`.trim(), en: `${enB} ${bnd.en || ''}`.trim() };
@@ -87,12 +166,9 @@ export class AiProxyError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; Object.assign(this, info); }
 }
 
-export async function analyzeClinicalCase({ text, imageBase64, imageMimeType, apiKey, accessCode, lang = "pl" }) {
+export async function analyzeClinicalCase({ text, imageBase64, imageMimeType, accessCode, lang = "pl" }) {
   if (accessCode && AI_PROXY_URL) {
     return await analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode: accessCode.trim() });
-  }
-  if (apiKey && apiKey.trim().length > 10) {
-    return await analyzeWithGeminiInteractions({ text, imageBase64, imageMimeType, apiKey: apiKey.trim() });
   }
   return analyzeOfflineGeneralGenetics({ text, lang });
 }
@@ -120,13 +196,35 @@ function fillEnglish(node) {
   Object.values(node).forEach(fillEnglish);
 }
 
+// a hung connection must not leave the button spinning: whole answer within 150 s, no silence longer than 45 s
+const AI_TOTAL_MS = 150000;
+const AI_IDLE_MS = 45000;
+
 async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }) {
+  const ctl = new AbortController();
+  let timedOut = false;
+  const total = setTimeout(() => { timedOut = true; ctl.abort(); }, AI_TOTAL_MS);
+  let idle = setTimeout(() => { timedOut = true; ctl.abort(); }, AI_IDLE_MS);
+  const alive = () => { clearTimeout(idle); idle = setTimeout(() => { timedOut = true; ctl.abort(); }, AI_IDLE_MS); };
+  try {
+    return await readProxy({ text, imageBase64, imageMimeType, accessCode, signal: ctl.signal, alive });
+  } catch (e) {
+    if (timedOut && !(e instanceof AiProxyError && e.code !== 'network')) throw new AiProxyError('timeout');
+    throw e;
+  } finally {
+    clearTimeout(total);
+    clearTimeout(idle);
+  }
+}
+
+async function readProxy({ text, imageBase64, imageMimeType, accessCode, signal, alive }) {
   let r;
   try {
     r = await fetch(AI_PROXY_URL.replace(/\/$/, '') + '/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Access-Code': accessCode },
-      body: JSON.stringify({ text, imageBase64: imageBase64 || '', imageMimeType: imageMimeType || '' })
+      body: JSON.stringify({ text, imageBase64: imageBase64 || '', imageMimeType: imageMimeType || '' }),
+      signal
     });
   } catch (e) {
     throw new AiProxyError('network');
@@ -150,6 +248,7 @@ async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      alive();
       buf += dec.decode(value, { stream: true });
       let i;
       while ((i = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 1); }
@@ -179,105 +278,6 @@ async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }
   fillEnglish(parsed);
   parsed.rawText = { pl: text || '', en: text || '' };
   parsed._aiRemaining = meta.remaining;
-  parsed.id = "custom_" + Date.now();
-  parsed.questions = {
-    q1: { pl: "1. Rodowód kliniczny", en: "1. Clinical Pedigree" },
-    q2: { pl: "2. Rozpoznanie genetyczne i mechanizm dziedziczenia", en: "2. Genetic Diagnosis & Inheritance Mechanism" },
-    q3: { pl: "3. Postępowanie diagnostyczne u członków rodziny", en: "3. Family Diagnostic Management" }
-  };
-  return parsed;
-}
-
-async function analyzeWithGeminiInteractions({ text, imageBase64, imageMimeType, apiKey }) {
-  const { GoogleGenAI } = await import("https://esm.sh/@google/genai@2.29.1");
-  const client = new GoogleGenAI({ apiKey });
-
-  const promptText = `You are a board-certified clinical geneticist. Analyze the provided clinical genetics case (across ANY domain: monogenic AD/AR/XL, cytogenetics/translocations, metabolic, neurogenetics, cardiogenetics, or oncogenetics) and return ONLY a valid JSON object matching this exact structure (no markdown fences):
-{
-  "title": { "pl": "Polish title", "en": "English title" },
-  "category": { "pl": "Dziedzina genetyki PL", "en": "Genetics domain EN" },
-  "inheritanceMode": { "pl": "Model dziedziczenia PL (np. AD, AR, XL, aberracja chromosomowa)", "en": "Inheritance mode EN" },
-  "badge": { "pl": "Polish badge", "en": "English badge" },
-  "rawText": { "pl": "Full case text in Polish", "en": "Full case text in English" },
-  "patientReport": {
-    "headline": { "pl": "Nagłówek dla pacjenta PL", "en": "Patient-friendly headline EN" },
-    "summary": { "pl": "Proste wyjaśnienie dla pacjenta bez żargonu PL", "en": "Plain-language explanation for the patient EN" },
-    "hereditaryExplanation": { "pl": "Proste wyjaśnienie dziedziczenia i ryzyka w rodzinie PL", "en": "Simple explanation of family risk EN" },
-    "simpleSteps": {
-      "pl": ["Krok 1 dla pacjenta", "Krok 2 dla rodziny", "Krok 3"],
-      "en": ["Step 1 for patient", "Step 2 for relatives", "Step 3"]
-    }
-  },
-  "variant": {
-    "gene": "Gene symbol or Karyotype (e.g. CFTR, FBN1, BRCA1, 45,XX,der(13;14))",
-    "transcript": "RefSeq or Cytogenetic band",
-    "hgvs_c": "c. notation or karyotype",
-    "hgvs_p": "p. notation or consequence",
-    "genomic_grch38": "GRCh38 coordinates or locus",
-    "rsid": "rsID or OMIM",
-    "classification": { "pl": "Klasyfikacja ACMG PL", "en": "ACMG classification EN" },
-    "consequence": { "pl": "Opis molekularny dla lekarza PL", "en": "Molecular consequence for doctor EN" },
-    "sampleSource": { "pl": "Badany materiał PL", "en": "Sample source EN" },
-    "germlineLikelihood": "e.g. 100% Germline or ~70-75%"
-  },
-  "q2Analysis": {
-    "verdictBanner": { "pl": "Główny wniosek kliniczny dla lekarza PL", "en": "Main specialist conclusion EN" },
-    "cards": [
-      {
-        "tag": { "pl": "Kategoria PL", "en": "Category EN" },
-        "title": { "pl": "Tytuł PL", "en": "Title EN" },
-        "points": { "pl": ["Punkt specjalistyczny 1 PL", "Punkt 2 PL"], "en": ["Specialist point 1 EN", "Point 2 EN"] }
-      }
-    ]
-  },
-  "pedigreeMembers": [
-    {
-      "id": "II-1",
-      "gen": "II",
-      "label": "II-1",
-      "name": { "pl": "Ojciec", "en": "Father" },
-      "sex": "M",
-      "age": { "pl": "Wiek PL", "en": "Age EN" },
-      "subLabel": { "pl": "Status PL", "en": "Status EN" },
-      "deceased": false,
-      "proband": false,
-      "phenotype": "unaffected",
-      "condition": { "pl": "Stan kliniczny PL", "en": "Clinical condition EN" },
-      "x": 450,
-      "y": 215,
-      "priority": "step2",
-      "testMethod": { "pl": "Zalecane badanie PL", "en": "Recommended test EN" },
-      "clinicalRationale": { "pl": "Uzasadnienie dla lekarza PL", "en": "Specialist rationale EN" },
-      "riskByScenario": {
-        "pending": { "risk": "Ryzyko", "actionPl": "Zalecenie PL", "actionEn": "Action EN" },
-        "germline_paternal": { "risk": "Ryzyko", "actionPl": "Zalecenie PL", "actionEn": "Action EN" },
-        "germline_maternal": { "risk": "Ryzyko", "actionPl": "Zalecenie PL", "actionEn": "Action EN" },
-        "somatic": { "risk": "0%", "actionPl": "Zalecenie PL", "actionEn": "Action EN" }
-      }
-    }
-  ]
-}
-
-Case input:
-${text || "(See attached image)"}`;
-
-  const inputParts = [{ type: "text", text: promptText }];
-  if (imageBase64 && imageMimeType) {
-    inputParts.push({
-      type: "image",
-      data: imageBase64,
-      mime_type: imageMimeType
-    });
-  }
-
-  const interaction = await client.interactions.create({
-    model: "gemini-3.8-flash",
-    input: inputParts
-  });
-
-  const rawOutput = interaction.output_text || "";
-  const cleaned = rawOutput.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
-  const parsed = JSON.parse(cleaned);
   parsed.id = "custom_" + Date.now();
   parsed.questions = {
     q1: { pl: "1. Rodowód kliniczny", en: "1. Clinical Pedigree" },
@@ -328,12 +328,21 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   const isCytogenetic = Boolean(karyotypeMatch) || /kariotyp|poronień|poronienia|aberracj|chromosom/i.test(input);
 
   // Collect ALL genes in order of appearance (fixed list + "gen(u/ie/y/ów) XYZ" + "XYZ:c." + lists after "geny")
-  const STOP = new Set(["NGS", "MLPA", "DNA", "RNA", "OMIM", "ACMG", "AMP", "PCR", "CNV", "SNV", "HGVS", "MANE", "ISCN", "GRCH38", "GRCH37", "EDTA", "FFPE", "AD", "AR", "XL", "OATP", "HPO", "VUS", "LP", "WES", "WGS"]);
+  const STOP = new Set(["NGS", "MLPA", "DNA", "RNA", "OMIM", "ACMG", "AMP", "PCR", "CNV", "SNV", "HGVS", "MANE", "ISCN", "GRCH38", "GRCH37", "EDTA", "FFPE", "AD", "AR", "XL", "OATP", "HPO", "VUS", "LP", "WES", "WGS",
+    // section headers written in capitals ("WYNIK: NM_…", "OPIS: c.…") are not genes
+    "WYNIK", "WYNIKI", "OPIS", "WNIOSEK", "WNIOSKI", "METODA", "BADANIE", "UWAGA", "UWAGI", "INTERPRETACJA", "KOMENTARZ", "ZALECENIA", "WARIANT", "GEN", "GENY", "RESULT", "RESULTS", "FINDING", "FINDINGS", "NOTE", "COMMENT", "METHOD", "VARIANT", "GENE"]);
   const geneHits = [];
-  const addGene = (g, idx) => { const G = g.toUpperCase(); if (!STOP.has(G) && /\d|^[A-Z]{3,}$/.test(G) && !geneHits.some((h) => h.g === G)) geneHits.push({ g: G, idx }); };
+  const addGene = (g, idx) => {
+    const G = g.toUpperCase();
+    if (STOP.has(G) || !/\d|^[A-Z]{3,}$/.test(G)) return;
+    const had = geneHits.find((h) => h.g === G);
+    if (had) had.idx = Math.min(had.idx, idx); else geneHits.push({ g: G, idx });
+  };
   for (const m of input.matchAll(/\b(BRCA1|BRCA2|CFTR|SMN1|PAH|FBN1|MYH7|MLH1|MSH2|MSH6|PMS2|TP53|APC|HTT|DMD|FMR1|COL1A1|NF1|TSC1|TSC2|RET|LDLR|HBB|GJB2|MECP2)\b/gi)) addGene(m[1], m.index);
   for (const m of input.matchAll(/\b(?:[Gg]en(?:u|ie|e|y|ów|ach)?|[Pp]anel\w*(?:\s+gen\w*)?)\b[\s:–-]+((?:[A-Z][A-Z0-9-]{1,11}(?:\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+)?)+)/g)) {
-    for (const g of m[1].split(/\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+/)) if (/^[A-Z][A-Z0-9-]{1,11}$/.test(g)) addGene(g, m.index);
+    // each gene keeps its own position, so the order follows the text
+    const listStart = m.index + m[0].indexOf(m[1]);
+    for (const g of m[1].split(/\s*[;,\/]\s*|\s+i\s+|\s+oraz\s+/)) if (/^[A-Z][A-Z0-9-]{1,11}$/.test(g)) addGene(g, listStart + Math.max(0, m[1].indexOf(g)));
   }
   for (const m of input.matchAll(/\b([A-Z][A-Z0-9-]{1,11}):\s?(?:NM_|c\.)/g)) addGene(m[1], m.index);
   geneHits.sort((a, b) => a.idx - b.idx);

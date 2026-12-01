@@ -7,7 +7,7 @@
  * Bez parametru role aplikacja działa jak dotąd (przypadki demonstracyjne z linków ?case=…).
  */
 
-import { sanitizeUntrustedCase } from './sanitize.js?v=1';
+import { sanitizeUntrustedCase } from './sanitize.js?v=2';
 
 const MY_CASES_KEY = 'gencode_my_cases_v1';
 const ROLE_KEY = 'gencode_role_v1';
@@ -99,6 +99,22 @@ function patientSubset(c) {
     patientCard: c.patientCard,
     pedigreeMembers: c.pedigreeMembers
   };
+}
+
+/** Title for the patient: the disease name when the report gives one, otherwise the title without coordinates / jargon. */
+function patientTitle(c, lang) {
+  const pick = (x) => (x && typeof x === 'object' ? x[lang] || x.pl || '' : String(x || '')).trim();
+  const dx = (c.patientCard?.sections || []).find((s) => s.key === 'dx');
+  const name = pick(dx?.items?.[0]?.text);
+  if (name && name.length < 120 && !/^\.{2,}$|weryfikacji|verified|^—$/i.test(name)) return name;
+  return pick(c.title)
+    .replace(/^(Przypadek|Case)\s+\d+\s+—\s+/, '')
+    .replace(/^Analiza przypadku\s+—\s+/, lang === 'en' ? 'Genetic test result — ' : 'Wynik badania genetycznego — ')
+    .replace(/\s*\(?\b(?:chr)?\d{1,2}:\d[\d,]*\s*[–-]\s*\d[\d,]*\b\)?/g, '')
+    .replace(/\s*\(\s*~?\d+(?:[.,]\d+)?\s*[kM]b\s*\)/gi, '')
+    .replace(/\s*\((?:GRCh3[78]|hg19|hg38)[^)]*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 /* ---------------- storage ---------------- */
@@ -227,7 +243,7 @@ export function installRoles(app, { CASES_DATA }) {
       const h = document.querySelector('.gc-report-heading');
       if (h) {
         h.removeAttribute('data-i18n');
-        h.textContent = `${L().yourReport}: ${(c.title?.[app.lang] || c.title?.pl || '').replace(/^(Przypadek|Case)\s+\d+\s+—\s+/, '')}`.replace(/:\s*$/, '');
+        h.textContent = `${L().yourReport}: ${patientTitle(c, app.lang)}`.replace(/:\s*$/, '');
       }
     }
   };

@@ -6,6 +6,9 @@
  * a klucze obiektów ograniczone do bezpiecznych nazw. Treść pozostaje czytelna.
  */
 const MAP = { '<': '‹', '>': '›', '"': '”', '`': 'ʼ' };
+/** The one HTML escaper for text placed with innerHTML (attributes included). */
+export const escapeHtml = (t) => String(t ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
 const SAFE_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 // Notacja HGVS używa ">" (np. c.3607C>T) — tam jest bezpieczna, bo bez "<" nie powstanie znacznik.
 const cleanString = (s) => String(s).replace(/[<"`]/g, (c) => MAP[c]);
@@ -30,8 +33,9 @@ export function sanitizeCase(input, depth = 0) {
 export function sanitizeUntrustedCase(c) {
   const s = sanitizeCase(c) || {};
   delete s.simulator; // simulator boxes are HTML — only trusted built-in cases may define them
-  if (s.pedigreeMembers) {
-    s.pedigreeMembers = s.pedigreeMembers.map((m) => ({
+  if (s.pedigreeMembers !== undefined) {
+    const list = Array.isArray(s.pedigreeMembers) ? s.pedigreeMembers.filter((m) => m && typeof m === 'object') : [];
+    s.pedigreeMembers = list.map((m) => ({
       ...m,
       x: Number.isFinite(+m.x) ? +m.x : 0,
       y: Number.isFinite(+m.y) ? +m.y : 0,
