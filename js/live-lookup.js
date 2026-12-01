@@ -688,6 +688,38 @@ function refreshReportTexts(c, live, geneBefore) {
   }
 }
 
+/* Which OMIM diseases belong to THIS variant: match the condition ClinVar lists for the variant against OMIM names. */
+const STOP = new Set(['with', 'without', 'type', 'related', 'disorder', 'disorders', 'disease', 'syndrome', 'group', 'complementation', 'hereditary', 'familial', 'elevated', 'sweat', 'chloride', 'congenital', 'bilateral']);
+const words = (t) => String(t || '').toLowerCase().replace(/predisposition/g, 'susceptibility').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+function conditionMatches(cond, omimName) {
+  const a = String(cond || '').toLowerCase();
+  const b = String(omimName || '').toLowerCase();
+  if (a && b && (a.includes(b) || b.includes(a))) return true;
+  const wb = new Set(words(b));
+  return words(a).filter((w) => wb.has(w)).length >= 2;
+}
+const ZYG_GEN = { heterozygota: 'heterozygoty', homozygota: 'homozygoty', hemizygota: 'hemizygoty' };
+
+/** One variant: diseases ClinVar links to it + zygosity decide the relevant mode. Null when it does not decide. */
+function zygPick(c, live, classes, onX) {
+  const z = String(c.variant?.germlineLikelihood || '').toLowerCase();
+  if (!z || /złożon|compound|nieustal/.test(z)) return null;
+  const conds = live.clinvar?.conditions || [];
+  if (!conds.length) return null; // without a variant-specific condition nothing is guessed
+  const linked = classes.filter((x) => conds.some((cd) => conditionMatches(cd, x.name)));
+  const m = [...new Set(linked.map((x) => x.cls))];
+  if (!m.length) return null;
+  const pick = (k, carrier = false) => ({ k, carrier, mims: [...new Set(linked.filter((x) => x.cls === k).map((x) => `#${x.mim}`))].join(', '), conds: conds.join('; ') });
+  if (/hetero/.test(z)) {
+    if (m.includes('AD') && !onX) return pick('AD');
+    if (m.includes('AR') && !onX) return pick('AR', true);
+  }
+  if (/homo/.test(z) && m.includes('AR') && !onX) return pick('AR');
+  if (/homo/.test(z) && m.includes('AD') && !onX) return pick('AD');
+  if (/hemi/.test(z) && onX && m.includes('XLR')) return pick('XLR');
+  return null;
+}
+
 function applyInheritance(c, live) {
   // keep what the analysis (AI / rules) originally said, for the reviewer and for transparency
   if (!c.inheritanceOriginal && c.inheritanceMode) c.inheritanceOriginal = { ...c.inheritanceMode };
@@ -712,6 +744,7 @@ function applyInheritance(c, live) {
     : /recessive|recesyw|\(ar\b/.test(priorText) ? 'AR'
     : /dominant|dominuj|\(ad\b/.test(priorText) ? 'AD' : null;
   if (prior && c.analysisSource === 'ai' && !plausible(prior)) c.inheritanceConflict = { ai: prior, omim: `chromosom ${chrom}` };
+  let zp = null;
   const ch = c.compoundHet;
   const arLike = distinct.includes('AR') ? 'AR' : distinct.includes('DIGENIC') ? 'DIGENIC' : null;
   if (!conclusive && ch && ch.phase !== 'cis' && arLike) {
@@ -735,6 +768,26 @@ function applyInheritance(c, live) {
     c.inheritanceClass = prior;
     c.inheritanceSource = agree ? 'ai+omim' : 'ai';
     distinct.splice(0, distinct.length, prior);
+  } else if (!conclusive && !ch && (zp = zygPick(c, live, classes, onX))) {
+    // one variant: the disease ClinVar links to it + its zygosity decide what is relevant for this person
+    const k = zp.k;
+    const d0 = INH[k];
+    const zyg = String(c.variant?.germlineLikelihood || '').toLowerCase();
+    const zygG = ZYG_GEN[zyg] || zyg;
+    const others = [...new Set(classes.filter((x) => !zp.mims.includes(`#${x.mim}`)).map((x) => `#${x.mim} (${x.cls})`))].join(', ');
+    c.inheritanceMode = zp.carrier
+      ? {
+          pl: `${d0.pl} — wariant opisany w ClinVar przy: ${zp.conds} (OMIM ${zp.mims}); u ${zygG}: nosicielstwo.${others ? ` Inne choroby genu w OMIM: ${others}.` : ''}`,
+          en: `${d0.en} — variant listed in ClinVar for: ${zp.conds} (OMIM ${zp.mims}); heterozygous: carrier.`
+        }
+      : {
+          pl: `${d0.pl} — choroba związana z wariantem (ClinVar: ${zp.conds}; OMIM ${zp.mims}), istotna u ${zygG}.${others ? ` Inne choroby genu w OMIM: ${others}${k === 'AD' && /AR/.test(others) ? ' — dla chorób AR u heterozygoty to nosicielstwo' : ''}.` : ''}`,
+          en: `${d0.en} — disease linked to the variant (ClinVar: ${zp.conds}; OMIM ${zp.mims}).`
+        };
+    c.inheritanceClass = k;
+    c.inheritanceSource = 'omim';
+    c.carrierOnly = !!zp.carrier;
+    distinct.splice(0, distinct.length, k);
   } else if (conclusive) {
     const k = distinct[0];
     const d = INH[k];
