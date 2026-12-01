@@ -756,6 +756,141 @@ function deepReplace(node, from, to, depth = 0) {
 }
 const tidy = (t) => (typeof t === 'string' ? t.replace(/\s+\)/g, ')').replace(/\(\s+/g, '(').replace(/\s{2,}/g, ' ') : t);
 
+/* ---------------- offline report: texts by clinical scenario (replaces generic templates) ---------------- */
+function scenarioOf(c, live) {
+  if (c.hgvsInvalid) return 'INVALID';
+  const k = c.inheritanceClass;
+  const z = String(c.variant?.germlineLikelihood || '').toLowerCase();
+  const ch = c.compoundHet;
+  if (live.kind === 'cnv' && k === 'AD') return 'CNV_AD';
+  if ((k === 'AR' || k === 'DIGENIC') && c.carrierOnly) return 'AR_CARRIER';
+  if ((k === 'AR' || k === 'DIGENIC') && (/homo/.test(z) || (ch && ch.phase !== 'cis'))) return 'AR_AFFECTED';
+  if (k === 'AD') return 'AD';
+  if (k === 'XLR') return 'XLR';
+  return 'UNKNOWN';
+}
+function rewriteForScenario(c, live) {
+  const sc = scenarioOf(c, live);
+  c.scenario = sc;
+  const raw = `${c.rawText?.pl || ''}`.toLowerCase();
+  const v = c.variant || {};
+  const gene = v.gene && !/Gen \/ Locus/.test(v.gene) ? v.gene : '';
+  const ch = c.compoundHet;
+  const varList = (c.scienceAnalysis?.variants || []).map((x) => `${x.gene} ${x.hgvsc}`);
+  const what = live.kind === 'cnv' ? (c.cnvLabel || 'zmiana liczby kopii (CNV)') : varList.join(' i ') || `${gene} ${v.hgvs_c || ''}`.trim();
+  // patient-facing wording: no coordinates / assembly jargon, gene not repeated
+  const cGene = (c.scienceAnalysis?.variants || []).map((x) => x.hgvsc).join(' i ') || v.hgvs_c || '';
+  const cnvGenes = live.kind === 'cnv' ? String(gene || '').split(' / ').filter(Boolean) : [];
+  const whatPatient = live.kind === 'cnv' ? `ubytek fragmentu DNA${cnvGenes.length ? ` obejmujący ${cnvGenes.length > 1 ? 'geny' : 'gen'} ${cnvGenes.join(' i ')}` : ''}` : cGene;
+  const many = (c.scienceAnalysis?.variants || []).length > 1;
+  const cvCls = (c.scienceAnalysis?.variants || []).map((x) => x.clinvar?.classification).filter(Boolean)[0] || '';
+  const cvPl0 = /pathogenic/i.test(cvCls) && !/likely|conflict/i.test(cvCls) ? 'chorobotwórcz' : /likely pathogenic/i.test(cvCls) ? 'prawdopodobnie chorobotwórcz' : /benign/i.test(cvCls) ? 'łagodn' : /uncertain/i.test(cvCls) ? 'o niepewnym znaczeniu' : '';
+  const cvPl = !cvPl0 || /znaczeniu/.test(cvPl0) ? cvPl0 : cvPl0 + (many ? 'e' : 'a');
+  const healthy = /\bzdrow|bez objaw|nosicielstw/.test(raw) && !/mukowiscydoz|choroba|objawy:/.test(raw);
+  const P = {}; // patient texts
+  const F = {}; // family plan: parents, sibs, proband
+  let counsel = '';
+  switch (sc) {
+    case 'INVALID':
+      P.summary = `Zapisu zmiany (${what}) z wyniku nie udało się potwierdzić — nie zgadza się z sekwencją genu. To najczęściej pomyłka przy przepisywaniu lub odczycie. Zanim cokolwiek zostanie zinterpretowane, lekarz genetyk sprawdzi oryginalny wynik z laboratorium.`;
+      P.heredity = 'Dopóki zapis zmiany nie zostanie potwierdzony, nie da się ocenić, czy i jak może być dziedziczona.';
+      P.steps = ['Krok 1: Pokaż oryginalny wynik badania lekarzowi genetykowi albo poproś laboratorium o potwierdzenie zapisu zmiany.', 'Krok 2: Do czasu wyjaśnienia nie wykonuj badań u krewnych w kierunku tej zmiany.', 'Krok 3: Po potwierdzeniu poprawnego zapisu raport zostanie przygotowany ponownie.'];
+      F.parents = { test: 'Wstrzymane — najpierw potwierdzenie poprawnego zapisu wariantu w laboratorium', risk: 'Do ustalenia' };
+      F.proband = { test: 'Potwierdzenie zapisu wariantu w laboratorium (oryginał wyniku)' };
+      counsel = 'Zapis wariantu nie zgadza się z sekwencją referencyjną — przed jakąkolwiek interpretacją i badaniami w rodzinie należy potwierdzić wynik w laboratorium.';
+      break;
+    case 'AR_CARRIER':
+      P.summary = `Wykryto jedną zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Choroba związana z tym genem rozwija się dopiero wtedy, gdy zmienione są obie kopie genu. Z jedną zmianą jest się zwykle zdrowym nosicielem.`;
+      P.heredity = 'To dziedziczenie recesywne: dziecko choruje tylko wtedy, gdy dostanie zmienioną kopię genu od obojga rodziców. Jeśli partner lub partnerka też jest nosicielem, ryzyko choroby u każdego dziecka wynosi 1 na 4 (25%).';
+      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — dowiesz się, co nosicielstwo oznacza dla Ciebie i planowania rodziny.', 'Krok 2: Jeśli planujesz dzieci, rozważ badanie nosicielstwa u partnera lub partnerki.', 'Krok 3: Twoje rodzeństwo może być nosicielem (najczęściej 1 na 2) — może wykonać badanie tej samej zmiany, jeśli chce.'];
+      F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (opcjonalnie)`, risk: 'Jedno z rodziców zwykle nosicielem' };
+      F.proband = { phenotype: healthy ? 'unaffected' : 'unknown', test: 'Nosiciel — poradnictwo genetyczne, badanie partnera przy planowaniu rodziny' };
+      counsel = `Heterozygota w genie choroby AR: zwykle bezobjawowe nosicielstwo. Znaczenie: ryzyko dla potomstwa (25%, jeśli partner jest nosicielem) — zalecane badanie partnera; rodzeństwo ma ok. 50% szans na nosicielstwo.`;
+      break;
+    case 'AR_AFFECTED': {
+      const two = ch && ch.variants?.length >= 2;
+      P.summary = live.kind === 'cnv'
+        ? `Wykryto ${whatPatient} w obu kopiach chromosomu.`
+        : `Wykryto zmiany w obu kopiach genu ${gene} (${whatPatient})${cvPl ? `, opisywane w bazach danych jako ${cvPl}` : ''}.`;
+      P.summary += ` Takie połączenie może tłumaczyć objawy choroby związanej z tym genem — znaczenie dla Ciebie omówi lekarz genetyk.`;
+      P.heredity = 'To dziedziczenie recesywne: chorują osoby, które mają zmianę w obu kopiach genu (jedną od mamy, drugą od taty). Rodzice są zwykle zdrowymi nosicielami. Każde kolejne dziecko tych samych rodziców ma 1 na 4 (25%) szans na chorobę.';
+      P.steps = [
+        'Krok 1: Omów wynik z lekarzem genetykiem i lekarzem prowadzącym leczenie.',
+        `Krok 2: Badanie rodziców${two ? ' w kierunku obu zmian' : ''} potwierdza, że zmiany pochodzą od obojga (to ważne dla oceny ryzyka u kolejnych dzieci).`,
+        'Krok 3: Rodzeństwo może być chore lub być nosicielem — lekarz genetyk zaplanuje dla niego badania.'
+      ];
+      F.parents = {
+        test: two
+          ? `Badanie celowane obu wariantów (${ch.variants.join(' oraz ')}) — potwierdzenie fazy (trans): każdy rodzic powinien mieć jeden`
+          : live.kind === 'cnv'
+            ? 'Badanie rodziców w kierunku tej delecji (MLPA / qPCR) — potwierdzenie nosicielstwa'
+            : `Badanie celowane ${what} — potwierdzenie nosicielstwa`,
+        risk: 'Prawdopodobny nosiciel (do potwierdzenia)'
+      };
+      F.proband = { phenotype: healthy ? 'unknown' : 'affected', test: 'Wynik do omówienia z lekarzem genetykiem i lekarzem prowadzącym' };
+      counsel = two
+        ? `Dwa warianty w ${ch.gene} (${ch.phase === 'trans' ? 'w trans wg opisu' : 'faza nieznana'}): badanie rodziców w kierunku obu wariantów potwierdza fazę. Przy potwierdzonej fazie trans rodzice są nosicielami, ryzyko dla kolejnego dziecka 25%, zdrowe rodzeństwo ma 2/3 szans na nosicielstwo.`
+        : 'Homozygota w genie choroby AR: rodzice są zwykle nosicielami (należy potwierdzić; rzadko jednorodzicielska disomia lub delecja), ryzyko dla kolejnego dziecka 25%, zdrowe rodzeństwo ma 2/3 szans na nosicielstwo.';
+      break;
+    }
+    case 'AD':
+      P.summary = `Wykryto zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Taka zmiana może zwiększać ryzyko choroby związanej z tym genem — nie oznacza, że choroba na pewno wystąpi. Znaczenie dla Ciebie omówi lekarz genetyk.`;
+      P.heredity = 'To dziedziczenie dominujące: każde dziecko osoby ze zmianą ma 1 na 2 (50%) szans, że ją odziedziczy. Zmiana mogła zostać przekazana przez jednego z rodziców albo powstać po raz pierwszy u Ciebie.';
+      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — ustali z Tobą plan opieki i ewentualnych badań kontrolnych.', 'Krok 2: Krewni pierwszego stopnia (rodzice, rodzeństwo, dzieci) mogą wykonać badanie tej konkretnej zmiany.', 'Krok 3: U dzieci badania wykonuje się zwykle dopiero wtedy, gdy wynik zmieniałby opiekę medyczną w dzieciństwie — zdecyduje o tym lekarz genetyk.'];
+      F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (lub czy powstała de novo)`, risk: 'Jedno z rodziców może być nosicielem (lub de novo)' };
+      F.proband = { phenotype: healthy ? 'unaffected' : /rak|nowotw|guz|objaw|chor/.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; plan opieki wg zaleceń dla tego genu' };
+      counsel = 'AD: dzieci i rodzeństwo nosiciela mają 50% ryzyka odziedziczenia zmiany; brak objawów u rodziców może wynikać z niepełnej penetracji lub mutacji de novo; badania predykcyjne u małoletnich tylko przy chorobach o początku w dzieciństwie z możliwą interwencją.';
+      break;
+    case 'CNV_AD':
+      P.summary = `Wykryto ubytek fragmentu chromosomu${/\d+[pq][\d.]+/.test(c.cnvLabel || '') ? ` (region ${(c.cnvLabel.match(/\d+[pq][\d.]+/) || [''])[0]})` : ''}. Ten region jest opisany przez ekspertów ClinGen jako ważny dla zdrowia, gdy brakuje jednej jego kopii. Może to tłumaczyć objawy — szczegóły omówi lekarz genetyk.`;
+      P.heredity = 'Taka zmiana często powstaje po raz pierwszy u dziecka (nie jest dziedziczona), ale czasem przekazuje ją jeden z rodziców. Osoba z tą zmianą ma 1 na 2 (50%) szans, że przekaże ją swojemu dziecku.';
+      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — zaplanuje dalsze badania i opiekę specjalistów.', 'Krok 2: Badanie rodziców (MLPA, FISH lub mikromacierz) pokaże, czy zmiana jest dziedziczona, czy powstała po raz pierwszy.', 'Krok 3: Od wyniku badania rodziców zależy ryzyko dla rodzeństwa i kolejnych dzieci.'];
+      F.parents = { test: 'Badanie rodziców (MLPA / FISH / mikromacierz) — czy CNV jest dziedziczona, czy de novo', risk: 'Najczęściej de novo — do ustalenia' };
+      F.proband = { phenotype: /wada|objaw|opóźn|chor|tetralog/.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne i opieka specjalistów zgodnie z zespołem' };
+      counsel = 'CNV z udowodnioną haploinsuficjencją (ClinGen): często de novo; badanie rodziców (MLPA/FISH/mikromacierz) określa ryzyko powtórzenia — przy de novo niskie (ryzyko mozaikowatości germinalnej), przy dziedziczeniu 50%.';
+      break;
+    default:
+      return;
+  }
+  // write back
+  const pr = (c.patientReport = c.patientReport || {});
+  pr.summary = { pl: P.summary, en: pr.summary?.en || '' };
+  pr.hereditaryExplanation = { pl: P.heredity, en: pr.hereditaryExplanation?.en || '' };
+  pr.simpleSteps = { pl: P.steps, en: pr.simpleSteps?.en || [] };
+  const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
+  if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counsel] };
+  for (const m of c.pedigreeMembers || []) {
+    if (/^II-[12]$/.test(m.id || '') && F.parents) {
+      m.testMethod = { pl: F.parents.test, en: m.testMethod?.en || '' };
+      if (m.riskByScenario?.pending) m.riskByScenario.pending.risk = F.parents.risk;
+      m.phenotype = 'unknown';
+    }
+    if (m.proband && F.proband) {
+      if (F.proband.phenotype) m.phenotype = F.proband.phenotype;
+      m.testMethod = { pl: F.proband.test, en: m.testMethod?.en || '' };
+    }
+  }
+  // the interpretation line states the source instead of "clinical and pedigree picture indicates"
+  const ip = c.integrityAndProvenance;
+  if (ip?.inferredInterpretation) {
+    const src = c.inheritanceSource === 'clingen' ? 'ClinGen' : /omim/.test(c.inheritanceSource || '') ? 'OMIM' : 'opis';
+    ip.inferredInterpretation.pl = sc === 'INVALID' ? 'Interpretacja wstrzymana — zapis wariantu wymaga potwierdzenia.' : `Sposób dziedziczenia (źródło: ${src}): ${String(c.inheritanceMode?.pl || '').split(' — ')[0]}.`;
+  }
+  // first reasoning card: no family testing of an unverified variant; method by type
+  const card0 = c.q2Analysis?.cards?.[0];
+  if (card0?.points?.pl) {
+    card0.points.pl = card0.points.pl.map((t) =>
+      /^Jeśli zmiana jest konstytucyjna/.test(t)
+        ? sc === 'INVALID'
+          ? 'Badania u krewnych wstrzymane do czasu potwierdzenia poprawnego zapisu wariantu.'
+          : live.kind === 'cnv'
+            ? 'Badanie krewnych w kierunku tej CNV: MLPA, qPCR, FISH lub mikromacierz.'
+            : `Badanie krewnych w kierunku ${what}: sekwencjonowanie Sangera tej konkretnej zmiany.`
+        : t
+    );
+  }
+}
+
 function refreshReportTexts(c, live, geneBefore) {
   const offline = c.analysisSource !== 'ai';
   // 1) the gene the databases resolved replaces a panel list ("PALB2 / BRCA1 / BRCA2") in every generated text
@@ -766,6 +901,21 @@ function refreshReportTexts(c, live, geneBefore) {
     if (label && geneBefore && geneBefore !== label && geneBefore.includes(' / ')) {
       for (const k of ['title', 'q2Analysis', 'integrityAndProvenance', 'patientReport', 'patientCard', 'pedigreeMembers', 'dashboardTelemetry', 'scienceAnalysis']) {
         if (c[k]) c[k] = deepReplace(c[k], geneBefore, label);
+      }
+      c.variant.gene = label;
+    }
+  }
+  // CNV: a real name instead of the "Gen / Locus" placeholder
+  if (live.kind === 'cnv' && live.cnv) {
+    const key = (live.clingen?.regions || []).find((r) => [2, 3].includes(live.cnv.isDup ? r.ts : r.hi));
+    const zyg = String(c.variant?.germlineLikelihood || '').toLowerCase();
+    const kind = live.cnv.isDup ? 'duplikacja' : 'delecja';
+    const zygAdj = /homo/.test(zyg) ? 'homozygotyczna ' : /hetero/.test(zyg) ? 'heterozygotyczna ' : '';
+    c.cnvLabel = `${zygAdj}${kind} chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ', wywnioskowane' : ''})${key ? ` — ${key.name.replace(/\s*\(includes[^)]*\)/, '')}` : ''}`;
+    if (!geneBefore || /^Gen \/ Locus$/.test(geneBefore)) {
+      const label = key ? key.name.replace(/\s*\(includes[^)]*\)/, '').replace(/ recurrent.*$/, '') + ' (CNV)' : `CNV chr${live.cnv.chr}`;
+      for (const k of ['title', 'q2Analysis', 'integrityAndProvenance', 'patientReport', 'patientCard', 'pedigreeMembers', 'dashboardTelemetry', 'scienceAnalysis']) {
+        if (c[k]) c[k] = deepReplace(c[k], 'Gen / Locus', label);
       }
       c.variant.gene = label;
     }
@@ -781,9 +931,13 @@ function refreshReportTexts(c, live, geneBefore) {
       .join('; ');
   } else {
     const best = live.clinvar?.rows?.[0];
-    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}): ClinVar — ${live.clinvar?.count ?? 0} nakładających się CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}`;
+    const rows = live.clinvar?.rows || [];
+    const nP = rows.filter((r) => /pathogenic/i.test(r.classification) && !/benign|uncertain|conflict/i.test(r.classification)).length;
+    const nB = rows.filter((r) => /benign/i.test(r.classification) && !/pathogenic/i.test(r.classification)).length;
+    const nU = rows.length - nP - nB;
+    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ' — genom referencyjny wywnioskowany, opis go nie podaje' : ''}): ClinVar — ${live.clinvar?.count ?? 0} nakładających się CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}${rows.length ? `; wśród ${rows.length} najbliższych: ${nP} (prawdop.) patogennych, ${nU} niepewnych/sprzecznych, ${nB} (prawdop.) łagodnych` : ''}${c.scienceAnalysis?.clingenCnvNote ? `. ${c.scienceAnalysis.clingenCnvNote}` : ''}`;
   }
-  const dbSentence = `Dane z baz (na żywo ${live.checkedAt}): ${dbLine}.`;
+  const dbSentence = `${c.hgvsInvalid ? 'UWAGA: zapis wariantu nie zgadza się z sekwencją referencyjną (literówka lub błąd odczytu) — interpretacja i badania rodziny wstrzymane do potwierdzenia w laboratorium. ' : ''}Dane z baz (na żywo ${live.checkedAt}): ${dbLine}.`;
   if (c.q2Analysis?.verdictBanner && !/Dane z baz \(na żywo/.test(c.q2Analysis.verdictBanner.pl || '')) {
     c.q2Analysis.verdictBanner.pl = tidy(`${c.q2Analysis.verdictBanner.pl} ${dbSentence}`);
   }
@@ -808,6 +962,7 @@ function refreshReportTexts(c, live, geneBefore) {
     );
     if (ps.en) ps.en = ps.en.replace(/without database verification/, 'and checked against public databases');
   }
+  rewriteForScenario(c, live);
 }
 
 /* Which OMIM diseases belong to THIS variant: match the condition ClinVar lists for the variant against OMIM names. */
@@ -1024,7 +1179,8 @@ function applyInheritance(c, live) {
   t.widePill = { ...(t.widePill || {}), sub: { pl, en: c.inheritanceMode.en } };
   t.condSubcount = { pl: `Dziedziczenie: ${d ? d.pl : 'nieustalone'} (OMIM)`, en: `Inheritance: ${d ? d.en : 'undetermined'} (OMIM)` };
   // texts generated earlier from the guessed model
-  const label = d ? `${d.pl} (wg OMIM)` : 'nieustalony — gen wiąże się z chorobami o różnym dziedziczeniu (OMIM)';
+  const srcName = c.inheritanceSource === 'clingen' ? 'ClinGen' : 'OMIM';
+  const label = d ? `${d.pl} (wg ${srcName})` : 'nieustalony — gen wiąże się z chorobami o różnym dziedziczeniu (OMIM)';
   swapInheritanceTexts(c, label);
   const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
   if (riskCard) {
