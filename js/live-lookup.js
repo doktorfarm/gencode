@@ -449,7 +449,7 @@ const INHERITANCE_PL = {
   'Isolated cases': 'przypadki sporadyczne',
   'Somatic mosaicism': 'mozaikowatość somatyczna'
 };
-async function omimInheritance(mim, retry = 1) {
+async function omimInheritance(mim, retry = 2) {
   try {
     const s = await getJson(`${MONARCH}/search?q=OMIM:${mim}&limit=1`);
     const mondo = s.items?.[0]?.id;
@@ -459,7 +459,7 @@ async function omimInheritance(mim, retry = 1) {
     return name ? { en: name, pl: INHERITANCE_PL[name] || name, mondo } : { en: '', pl: '', mondo };
   } catch (err) {
     if (retry > 0) {
-      await new Promise((res) => setTimeout(res, 800));
+      await new Promise((res) => setTimeout(res, 900 * (3 - retry)));
       return omimInheritance(mim, retry - 1);
     }
     return null;
@@ -493,7 +493,8 @@ async function lookupOmim(genes, progress) {
   }
   // inheritance, at most 8 diseases in total
   const mims = [...new Set(out.flatMap((r) => r.phenotypes.map((p) => p.mim)))].slice(0, 8);
-  const inh = Object.fromEntries(await Promise.all(mims.map(async (m) => [m, await omimInheritance(m)])));
+  const inh = {};
+  for (const m of mims) inh[m] = await omimInheritance(m); // one at a time: Monarch drops bursts
   for (const r of out) for (const p of r.phenotypes) p.inheritance = inh[p.mim] || null;
   return out;
 }
@@ -563,9 +564,11 @@ export async function liveLookup(c, onProgress = () => {}) {
     else res = { kind: 'none', cnvWithoutCoords: t.cnvWords, note: 'Brak notacji c. ani koordynat — nie było czego sprawdzić w bazach.' };
     // OMIM for the genes involved: VEP gene (small), report genes in the region (CNV), else genes named in the text
     let omimGenes = [];
-    if (res.kind === 'small') omimGenes = [res, ...(res.others || [])].map((r) => r.vep?.gene || r.query?.split(':')[0]).filter((g) => g && !/^NM_/.test(g));
-    if (res.kind === 'small' && !omimGenes.length && t.genes[0]) omimGenes = [t.genes[0]];
-    else if (res.kind === 'cnv') {
+    if (res.kind === 'small') {
+      // only the gene(s) the variants were resolved to — never the whole panel list
+      omimGenes = [res, ...(res.others || [])].map((r) => r.vep?.gene || r.query?.split(':')[0]).filter((g) => g && !/^NM_/.test(g));
+      if (!omimGenes.length && t.gene) omimGenes = [t.gene];
+    } else if (res.kind === 'cnv') {
       const inRegion = res.genes?.[res.assembly] || [];
       omimGenes = t.genes.filter((g) => inRegion.some((x) => x === g || x.split('-').includes(g)));
       if (!omimGenes.length) omimGenes = inRegion.filter((g) => /^[A-Z][A-Z0-9]+$/.test(g)).slice(0, 4);
@@ -608,6 +611,83 @@ function inhClass(text) {
   if (t.includes('mitochondrial')) return 'MITO';
   return null;
 }
+/** Replace the inheritance sentence in every generated text, so the report never says two different things. */
+const INH_LEAD = /(Model dziedziczenia[^:]*:|model dziedziczenia:|Mechanizm dziedziczenia:|Sposób dziedziczenia w tym przypadku to:)\s*[^.]*(?:\([^)]*\))?[^.]*\./gi;
+function swapInheritanceTexts(c, label) {
+  const sw = (t) => (typeof t === 'string' ? t.replace(INH_LEAD, (m, lead) => `${lead} ${label}.`) : t);
+  if (c.q2Analysis?.verdictBanner) c.q2Analysis.verdictBanner.pl = sw(c.q2Analysis.verdictBanner.pl);
+  if (c.integrityAndProvenance?.inferredInterpretation) c.integrityAndProvenance.inferredInterpretation.pl = sw(c.integrityAndProvenance.inferredInterpretation.pl);
+  if (c.patientReport?.hereditaryExplanation) c.patientReport.hereditaryExplanation.pl = sw(c.patientReport.hereditaryExplanation.pl);
+  for (const card of c.q2Analysis?.cards || []) if (Array.isArray(card.points?.pl)) card.points.pl = card.points.pl.map(sw);
+}
+
+/* ---------------- report texts after the database check ---------------- */
+function deepReplace(node, from, to, depth = 0) {
+  if (depth > 8 || node == null) return node;
+  if (typeof node === 'string') return node.split(from).join(to);
+  if (Array.isArray(node)) return node.map((x) => deepReplace(x, from, to, depth + 1));
+  if (typeof node === 'object') {
+    for (const k of Object.keys(node)) node[k] = deepReplace(node[k], from, to, depth + 1);
+    return node;
+  }
+  return node;
+}
+const tidy = (t) => (typeof t === 'string' ? t.replace(/\s+\)/g, ')').replace(/\(\s+/g, '(').replace(/\s{2,}/g, ' ') : t);
+
+function refreshReportTexts(c, live, geneBefore) {
+  const offline = c.analysisSource !== 'ai';
+  // 1) the gene the databases resolved replaces a panel list ("PALB2 / BRCA1 / BRCA2") in every generated text
+  if (live.kind === 'small') {
+    const all = [live, ...(live.others || [])];
+    const genes = [...new Set(all.map((r) => (!r.geneAmbiguous ? r.vep?.gene : '')).filter(Boolean))];
+    const label = genes.join(' / ');
+    if (label && geneBefore && geneBefore !== label && geneBefore.includes(' / ')) {
+      for (const k of ['title', 'q2Analysis', 'integrityAndProvenance', 'patientReport', 'patientCard', 'pedigreeMembers', 'dashboardTelemetry', 'scienceAnalysis']) {
+        if (c[k]) c[k] = deepReplace(c[k], geneBefore, label);
+      }
+      c.variant.gene = label;
+    }
+  }
+  if (!offline) return;
+  const checked = live.kind === 'small' || live.kind === 'cnv';
+  if (!checked) return;
+  // 2) what the databases said, in the report's own words
+  let dbLine = '';
+  if (live.kind === 'small') {
+    dbLine = (c.scienceAnalysis?.variants || [])
+      .map((x) => `${x.gene} ${x.hgvsc}: ClinVar ${x.clinvar ? `${x.clinvar.classification}${x.clinvar.stars ? ` (${'★'.repeat(x.clinvar.stars)})` : ''}, ${x.clinvar.accession}` : '— nie znaleziono'}${x.gnomadAF ? `; gnomAD AF ${x.gnomadAF}` : ''}`)
+      .join('; ');
+  } else {
+    const best = live.clinvar?.rows?.[0];
+    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}): ClinVar — ${live.clinvar?.count ?? 0} nakładających się CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}`;
+  }
+  const dbSentence = `Dane z baz (na żywo ${live.checkedAt}): ${dbLine}.`;
+  if (c.q2Analysis?.verdictBanner && !/Dane z baz \(na żywo/.test(c.q2Analysis.verdictBanner.pl || '')) {
+    c.q2Analysis.verdictBanner.pl = tidy(`${c.q2Analysis.verdictBanner.pl} ${dbSentence}`);
+  }
+  const card0 = c.q2Analysis?.cards?.[0];
+  if (card0?.points?.pl) card0.points.pl = [dbSentence, ...card0.points.pl.filter((t) => !/^Dane z baz \(na żywo/.test(t))];
+  // 3) zygosity from the report text, stated where the observation is described
+  const zyg = String(c.variant?.germlineLikelihood || '');
+  const obs = c.integrityAndProvenance?.observedFinding;
+  if (obs?.pl) {
+    obs.pl = tidy(obs.pl);
+    if (zyg && !/nieustal/.test(zyg) && !obs.pl.includes(zyg)) obs.pl = `${obs.pl} Zygotyczność (z opisu): ${zyg}.`;
+  }
+  if (c.q2Analysis?.verdictBanner?.pl) c.q2Analysis.verdictBanner.pl = tidy(c.q2Analysis.verdictBanner.pl);
+  if (c.title?.pl) c.title.pl = tidy(c.title.pl);
+  // 4) the patient summary must not claim "no database check" after one was made
+  const ps = c.patientReport?.summary;
+  if (ps?.pl && /bez weryfikacji w bazach danych/.test(ps.pl)) {
+    const cls = live.kind === 'small' ? (c.scienceAnalysis?.variants || []).map((x) => x.clinvar?.classification).filter(Boolean)[0] : '';
+    ps.pl = ps.pl.replace(
+      /Ten skrót przygotowano automatycznie, bez weryfikacji w bazach danych —/,
+      `Ten skrót przygotowano automatycznie; wariant sprawdzono w publicznych bazach danych${cls ? ` (w ClinVar opisany jako: ${cls})` : ''}. Nie jest to rozpoznanie —`
+    );
+    if (ps.en) ps.en = ps.en.replace(/without database verification/, 'and checked against public databases');
+  }
+}
+
 function applyInheritance(c, live) {
   // keep what the analysis (AI / rules) originally said, for the reviewer and for transparency
   if (!c.inheritanceOriginal && c.inheritanceMode) c.inheritanceOriginal = { ...c.inheritanceMode };
@@ -686,9 +766,7 @@ function applyInheritance(c, live) {
         c.inheritanceMode = { pl: `${short}${mark}`, en: `${String(c.inheritanceMode.en || '').split(' (')[0]} — guessed from text, unconfirmed` };
         c.badge = { pl: 'Dziedziczenie niepotwierdzone', en: 'Inheritance unconfirmed' };
         c.category = { pl: 'Genetyka kliniczna', en: 'Clinical genetics' };
-        const fix = (txt) => (typeof txt === 'string' ? txt.replace(/(Model dziedziczenia[^:]*:|model dziedziczenia:|Sposób dziedziczenia w tym przypadku to:)\s*[^.]*\./gi, (m, lead) => `${lead} ${short}${mark}.`) : txt);
-        if (c.q2Analysis?.verdictBanner) c.q2Analysis.verdictBanner.pl = fix(c.q2Analysis.verdictBanner.pl);
-        if (c.integrityAndProvenance?.inferredInterpretation) c.integrityAndProvenance.inferredInterpretation.pl = fix(c.integrityAndProvenance.inferredInterpretation.pl);
+        swapInheritanceTexts(c, `${short}${mark}`);
       }
       // a guessed model must not produce risk numbers
       const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
@@ -708,10 +786,8 @@ function applyInheritance(c, live) {
   t.widePill = { ...(t.widePill || {}), sub: { pl, en: c.inheritanceMode.en } };
   t.condSubcount = { pl: `Dziedziczenie: ${d ? d.pl : 'nieustalone'} (OMIM)`, en: `Inheritance: ${d ? d.en : 'undetermined'} (OMIM)` };
   // texts generated earlier from the guessed model
-  const swap = (txt) => (typeof txt === 'string' ? txt.replace(/(Model dziedziczenia[^:]*:|model dziedziczenia:|Sposób dziedziczenia w tym przypadku to:)\s*[^.]*\./gi, (m, lead) => `${lead} ${d ? d.pl : 'nieustalone (OMIM: różne)'}.`) : txt);
-  if (c.q2Analysis?.verdictBanner) c.q2Analysis.verdictBanner.pl = swap(c.q2Analysis.verdictBanner.pl);
-  if (c.integrityAndProvenance?.inferredInterpretation) c.integrityAndProvenance.inferredInterpretation.pl = swap(c.integrityAndProvenance.inferredInterpretation.pl);
-  if (c.patientReport?.hereditaryExplanation) c.patientReport.hereditaryExplanation.pl = swap(c.patientReport.hereditaryExplanation.pl);
+  const label = d ? `${d.pl} (wg OMIM)` : 'nieustalony — gen wiąże się z chorobami o różnym dziedziczeniu (OMIM)';
+  swapInheritanceTexts(c, label);
   const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
   if (riskCard) {
     const txt = !d
@@ -738,6 +814,7 @@ function applyInheritance(c, live) {
 /** Writes the live results into the case (only fields backed by a database response). */
 export function applyLiveData(c, live) {
   if (!live) return c;
+  const geneBefore = c.variant?.gene || '';
   c.live = live;
   c.variant = c.variant || {};
   c.scienceAnalysis = c.scienceAnalysis || {};
@@ -989,5 +1066,6 @@ export function applyLiveData(c, live) {
   }
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
   applyInheritance(c, live);
+  refreshReportTexts(c, live, geneBefore);
   return c;
 }

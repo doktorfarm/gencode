@@ -246,7 +246,9 @@ function analyzeOfflineGeneralGenetics({ text }) {
       ].filter(Boolean).join(" ")
     : "";
   const hgvs_c = hgvsCMatch ? hgvsCMatch[0] : cnvLabel || (karyotypeMatch ? "Kariotyp / Rearanżacja" : "Wariant nieodczytany z opisu");
-  const zygosity = zygMatch ? zygMatch[0].toLowerCase() : "";
+  // zygosity as a noun, whatever grammatical case the report used ("w stanie heterozygotycznym" → "heterozygota")
+  const zygRaw = zygMatch ? zygMatch[0].toLowerCase() : "";
+  const zygosity = !zygRaw ? "" : /złożon|compound/.test(zygRaw) ? "złożona heterozygota" : /^homo/.test(zygRaw) ? "homozygota" : /^hetero/.test(zygRaw) ? "heterozygota" : /^hemi/.test(zygRaw) ? "hemizygota" : zygRaw;
   const hgvs_p = hgvsPMatch ? hgvsPMatch[0] : "";
 
   const inheritancePl = isRecessive
