@@ -6,6 +6,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # pushes from this repository's tooling do not always start a "push" run; every Pages publication does
+  page_build:
 jobs:
   test:
     runs-on: ubuntu-latest
