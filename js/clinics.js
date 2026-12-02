@@ -22,7 +22,7 @@ export function niceCase(t) {
   return String(t || '')
     .toLowerCase()
     .split(/(\s+|-)/)
-    .map((w, i) => (/^\s+$|^-$/.test(w) ? w : i > 0 && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .map((w, i) => (/^\s+$|^-$/.test(w) ? w : i > 0 && small.has(w) ? w : w.replace(/^(["„'(]*)(\p{L})/u, (m, q, ch) => q + ch.toUpperCase())))
     .join('')
     .replace(/\.([a-ząćęłńóśźż])/g, (m, ch) => `.${ch.toUpperCase()}`)
     .replace(/\bSp\. Z O\. ?O\./gi, 'sp. z o.o.')
