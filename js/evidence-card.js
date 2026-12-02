@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612022101';
-import { escapeHtml } from './sanitize.js?v=202612022101';
-import { toEnWhole as toEn } from './report-en.js?v=202612022101';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022101';
-import { requestReview, reviewAvailable } from './review.js?v=202612022101';
+import { CASES_DATA } from '../data/cases.js?v=202612022108';
+import { escapeHtml } from './sanitize.js?v=202612022108';
+import { toEnWhole as toEn } from './report-en.js?v=202612022108';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022108';
+import { requestReview, reviewAvailable } from './review.js?v=202612022108';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -224,7 +224,7 @@ export function renderEvidenceSummary(app) {
     try { code = localStorage.getItem(AI_CODE_KEY) || ''; } catch (err) { /* storage blocked */ }
     if (!code) { btn.textContent = pl ? 'Brak zapisanego kodu AI — wykonaj najpierw analizę AI' : 'No saved AI code — run an AI analysis first'; return; }
     btn.disabled = true;
-    btn.textContent = pl ? 'Tłumaczenie… (do 1–2 min)' : 'Translating… (up to 1–2 min)';
+    btn.textContent = pl ? 'Tłumaczenie… (do 2–3 min)' : 'Translating… (up to 2–3 min)';
     try {
       await translateCaseToEnglish(c, code);
       c.meta = { ...(c.meta || {}), translatedAt: new Date().toISOString().slice(0, 16).replace('T', ' ') };

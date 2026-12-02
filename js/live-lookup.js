@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022101';
-import { toEn } from './report-en.js?v=202612022101';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022108';
+import { toEn } from './report-en.js?v=202612022108';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';

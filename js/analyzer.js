@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=202612022101';
+import { AI_PROXY_URL } from './ai-config.js?v=202612022108';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
@@ -220,9 +220,10 @@ function fillEnglish(node) {
   Object.values(node).forEach(fillEnglish);
 }
 
-// a hung connection must not leave the button spinning: whole answer within 150 s, no silence longer than 45 s
-const AI_TOTAL_MS = 150000;
-const AI_IDLE_MS = 45000;
+// a hung connection must not leave the button spinning; a "Pro" model thinks longer before its first word:
+// whole answer within 4 min, no silence longer than 2 min
+const AI_TOTAL_MS = 240000;
+const AI_IDLE_MS = 120000;
 
 /** POST to the AI worker and collect its streamed answer, with the overall / silence time limits. */
 async function proxyCall(path, payload, accessCode) {

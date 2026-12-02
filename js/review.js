@@ -3,8 +3,8 @@
  * Sends ONLY: database facts + the texts of the report (no raw lab text, no file, no personal data fields).
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022101';
-import { proxyState } from './live-lookup.js?v=202612022101';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022108';
+import { proxyState } from './live-lookup.js?v=202612022108';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
