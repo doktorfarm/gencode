@@ -20,5 +20,5 @@ Statyczna aplikacja (HTML/CSS/JS, bez serwera) publikowana na GitHub Pages.
   `evidence-card.js` — karta „Podsumowanie dowodów”; `clinics.js` + `clinics-ui.js` — poradnie NFZ; `analyzer.js` — analiza AI / lokalna;
   `live-lookup.js` — bazy na żywo i teksty zależne od dziedziczenia; `report-en.js` — angielskie wersje stałych fraz;
   `roles.js` — role (lekarz / pacjent), zapis przypadków; `worker/` — kod workerów Cloudflare (wklejany ręcznie w panelu).
-- **Testy:** `node --test tests/*.test.mjs` (offline, bez AI). Uruchamiają się też same w GitHub Actions przy każdej zmianie.
+- **Testy:** `node --test tests/*.test.mjs` (offline, bez AI). W GitHub: zakładka *Actions → tests* albo `gh workflow run tests` po wysłaniu zmian.
 - **Przed zapisaniem zmian:** `node tools/release.mjs` — jedna wersja `?v=` dla całego wydania (przeglądarki pobiorą nowe pliki).
