@@ -322,7 +322,8 @@ function parseAnalysis(out, meta, text) {
 
 /* ---------------- incomplete AI answers ---------------- */
 // sections a report needs; when the AI leaves one out, the app's own rules fill it (and say so)
-const CORE_SECTIONS = ['q2Analysis', 'pedigreeMembers', 'integrityAndProvenance', 'dashboardTelemetry', 'patientReport'];
+// (Level 1 grid and the overview tiles are built from the report itself elsewhere: ensureIntegrity / telemetryDefaults)
+const CORE_SECTIONS = ['q2Analysis', 'pedigreeMembers', 'patientReport'];
 
 /** Fills sections missing from an AI answer with the local analysis of the same text. Returns the names filled. */
 export function completeFromOffline(c, text) {
@@ -343,7 +344,7 @@ export function completeFromOffline(c, text) {
   const prev = ip.uncertaintyNote || {};
   const pl = 'Odpowiedź AI była niepełna — brakujące części raportu (np. rodowód, uzasadnienie, plan dla rodziny) przygotowały reguły aplikacji.';
   const en = 'The AI answer was incomplete — the missing parts (e.g. pedigree, reasoning, family plan) were prepared by the app rules.';
-  if (!String(prev.pl || '').includes('Odpowiedź AI była niepełna')) ip.uncertaintyNote = { pl: `${pl} ${prev.pl || ''}`.trim(), en: `${en} ${prev.en || ''}`.trim() };
+  if (!String(prev.pl || '').includes('Odpowiedź AI była niepełna')) ip.uncertaintyNote = { pl: `${prev.pl || ''} ${pl}`.trim(), en: `${prev.en || ''} ${en}`.trim() }; // after a cut-off note, if any
   c.aiIncomplete = gaps;
   return gaps;
 }
