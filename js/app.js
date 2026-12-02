@@ -11,7 +11,7 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode19';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode27';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode28';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';

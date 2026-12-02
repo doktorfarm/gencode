@@ -146,6 +146,12 @@ export function ensureIntegrity(c) {
       ip.observedFinding = { pl: bits.join('; ') + '.', en };
     }
   }
+  // the English side was assembled before the report was translated: rebuild it from the (now English) parts
+  const ii = ip.inferredInterpretation;
+  if (ii && typeof ii === 'object' && /^Inheritance:/.test(ii.en || '') && LOOKS_POLISH.test(ii.en)) {
+    const parts = [c.inheritanceMode?.en && `Inheritance: ${c.inheritanceMode.en}.`, c.q2Analysis?.verdictBanner?.en].filter((x) => x && !LOOKS_POLISH.test(x));
+    if (parts.length) ii.en = parts.join(' ');
+  }
   if (empty(ip.inferredInterpretation)) {
     const inh = pick(c.inheritanceMode);
     const verdict = pick(c.q2Analysis?.verdictBanner);
@@ -299,6 +305,8 @@ function parseAnalysis(out, meta, text) {
 
 /* ---------------- English for an AI-written case ---------------- */
 // the lab text and model-internal fields are never sent; everything else with Polish but no English is
+// a text counts as Polish only when it shows it (letters or common words); codes, gene symbols, "Proband" do not
+const LOOKS_POLISH = /[ąćęłńśźżĄĆĘŁŃŚŹŻ]|\b(?:i|w|z|na|nie|oraz|się|jest|lub|dla|przez|oraz|choroba|badanie|wynik)\b/i;
 const NO_TRANSLATE = new Set(['rawText', 'live', 'scienceAnalysis', 'dashboardTelemetry', 'review', 'questions', 'simulator']);
 
 /** Polish texts of a case that have no English yet, as a flat { key: text } map (key = path in the case). */
@@ -315,11 +323,13 @@ export function collectUntranslated(c, maxChars = 55000) {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach((x, i) => walk(x, `${path}.${i}`)); return; }
     if ('pl' in node && 'en' in node) {
-      if (typeof node.pl === 'string' && (!node.en || node.en === node.pl)) add(`${path}.pl`, node.pl);
-      else if (Array.isArray(node.pl)) node.pl.forEach((x, i) => { if (typeof x === 'string' && (!Array.isArray(node.en) || !node.en[i] || node.en[i] === x)) add(`${path}.pl.${i}`, x); });
+      // no English yet, English = the Polish copy, or "English" that is still Polish
+      const needs = (pl, en) => typeof pl === 'string' && LOOKS_POLISH.test(pl) && (!en || en === pl || LOOKS_POLISH.test(en));
+      if (typeof node.pl === 'string') { if (needs(node.pl, node.en)) add(`${path}.pl`, node.pl); }
+      else if (Array.isArray(node.pl)) node.pl.forEach((x, i) => { if (needs(x, Array.isArray(node.en) ? node.en[i] : '')) add(`${path}.pl.${i}`, x); });
       return;
     }
-    if (typeof node.actionPl === 'string' && (!node.actionEn || node.actionEn === node.actionPl)) add(`${path}.actionPl`, node.actionPl);
+    if (typeof node.actionPl === 'string' && LOOKS_POLISH.test(node.actionPl) && (!node.actionEn || node.actionEn === node.actionPl || LOOKS_POLISH.test(node.actionEn))) add(`${path}.actionPl`, node.actionPl);
     for (const [k, v] of Object.entries(node)) if (!NO_TRANSLATE.has(k) && v && typeof v === 'object') walk(v, path ? `${path}.${k}` : k);
   };
   walk(c, '');
