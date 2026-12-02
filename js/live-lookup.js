@@ -14,7 +14,7 @@
  */
 
 import { OMIM_PROXY_URL } from './ai-config.js?v=2';
-import { toEn } from './report-en.js?v=6';
+import { toEn } from './report-en.js?v=7';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -986,6 +986,7 @@ function rewriteForScenario(c, live) {
   if (ip?.inferredInterpretation) {
     const src = c.inheritanceSource === 'clingen' ? 'ClinGen' : /omim/.test(c.inheritanceSource || '') ? 'OMIM' : 'opis';
     ip.inferredInterpretation.pl = sc === 'INVALID' ? 'Interpretacja wstrzymana — zapis wariantu wymaga potwierdzenia.' : `Sposób dziedziczenia (źródło: ${src}): ${String(c.inheritanceMode?.pl || '').split(' — ')[0]}.`;
+    ip.inferredInterpretation.en = sc === 'INVALID' ? 'Interpretation on hold — the variant notation needs confirmation.' : `Inheritance (source: ${src === 'opis' ? 'report text' : src}): ${String(c.inheritanceMode?.en || '').split(' — ')[0]}.`;
   }
   // first reasoning card: no family testing of an unverified variant; method by type
   const card0 = c.q2Analysis?.cards?.[0];
@@ -1319,7 +1320,16 @@ function applyInheritance(c, live) {
           : c.inheritanceClass === 'XLR'
             ? `${d.pl}: synowie nosicielki mają 50% ryzyka choroby, córki 50% ryzyka nosicielstwa; synowie chorego mężczyzny nie dziedziczą wariantu.`
             : `${d.pl}: ryzyko dla krewnych wymaga indywidualnej oceny.`;
-    riskCard.points = { pl: [txt], en: [txt] };
+    const txtEn = !d
+      ? 'The gene is linked to diseases with different inheritance (OMIM) — the risk for relatives depends on the clinical diagnosis; establish it before family counselling.'
+      : c.inheritanceClass === 'AR' || c.inheritanceClass === 'DIGENIC'
+        ? `${d.en}: the parents of an affected person are usually obligate carriers; the risk for a further child of a carrier couple is 25%, and a healthy sibling has a 2/3 chance of being a carrier.`
+        : c.inheritanceClass === 'AD'
+          ? `${d.en}: each child of a carrier has a 50% risk; unaffected parents may reflect incomplete penetrance, variable expressivity or a de novo change.`
+          : c.inheritanceClass === 'XLR'
+            ? `${d.en}: sons of a carrier mother have a 50% risk of the disease, daughters a 50% risk of being carriers; sons of an affected man do not inherit the variant.`
+            : `${d.en}: the risk for relatives needs individual assessment.`;
+    riskCard.points = { pl: [txt], en: [txtEn] };
   }
   // parents in the generated pedigree
   for (const m of c.pedigreeMembers || []) {
@@ -1335,7 +1345,9 @@ function applyInheritance(c, live) {
 function isParent(m, c) {
   if (!m || m.proband) return false;
   const name = `${m.name?.pl || ''} ${m.name?.en || ''} ${m.label || ''}`;
-  if (/ojciec|matka|rodzic|father|mother|parent/i.test(name)) return true;
+  // the parent words as whole words, and not grandparents, aunts, uncles or godparents
+  if (/dziad|babci|babka|grand|sister|brother|siostr|brat|ciotk|wuj|stryj|aunt|uncle|god|chrzest|teś|teść|in-law/i.test(name)) return false;
+  if (/(?<![\p{L}])(?:ojciec|matka|rodzic\p{L}*|father|mother|parents?)(?![\p{L}'’])/iu.test(name)) return true;
   const proband = (c.pedigreeMembers || []).find((x) => x.proband);
   return /^II-[12]$/.test(m.id || '') && /^III/.test(proband?.id || proband?.gen || '');
 }
@@ -1659,6 +1671,7 @@ export function applyLiveData(c, live) {
     const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
     t.cond2 = { ...(t.cond2 || {}), sub: both('wstrzymane — zapis wariantu do potwierdzenia', 'on hold — variant notation to be confirmed'), val: '—', unit: '', activeTick: 1 };
     t.gauge = { ...(t.gauge || {}), val: '—', unit: both('wstrzymane', 'on hold'), dashArray: '0 302' };
+    if (t.card1) t.card1.badgeUnit = '?';
   }
   return c;
 }

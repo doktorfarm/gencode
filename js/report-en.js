@@ -6,6 +6,9 @@
 const STILL_POLISH = /[ąćęłńśźżĄĆĘŁŃŚŹŻ]|\b(?:i|w|z|na|nie|jest|oraz|się|do|od|przy|dla|lub|że|obu|kopii|zmian\p{L}*|genu|geny|wynik\p{L}*|badani\p{L}*|rodzic\p{L}*|choroby|ryzyk\p{L}*|obejmując\p{L}*|wiek|dorosły)\b/iu;
 
 const RULES = [
+  // must run before the generic "sprawdzono" rule
+  [/Nie sprawdzono \(błąd połączenia\)/g, 'Not checked (connection error)'],
+  [/\bnie sprawdzono\b/g, 'not checked'],
   // texts saved by earlier versions (until "Check databases" refreshes the case)
   [/(\d+) nakładając\S* się CNV w ClinVar; najbliższy: ([^(]+)\(wzajemne pokrycie (\d+)%\)/g, '$1 overlapping CNVs in ClinVar; closest: $2(reciprocal overlap $3%)'],
   [/^kolejne dziecko pary nosicieli \(oba geny\)$/, 'next child of a carrier couple (both genes)'],
@@ -104,8 +107,8 @@ const RULES = [
   [/heterozygotyczn\p{L}* delecj\p{L}*/giu, 'heterozygous deletion'],
   [/homozygotyczn\p{L}* duplikacj\p{L}*/giu, 'homozygous duplication'],
   [/heterozygotyczn\p{L}* duplikacj\p{L}*/giu, 'heterozygous duplication'],
-  [/\bdelecj[aię]\b/giu, 'deletion'],
-  [/\bduplikacj[aię]\b/giu, 'duplication'],
+  [/(?<![\p{L}])delecj[aięą](?![\p{L}])/giu, 'deletion'],
+  [/(?<![\p{L}])duplikacj[aięą](?![\p{L}])/giu, 'duplication'],
   [/\bobejmując\p{L}* geny\b/giu, 'covering the genes'],
   [/\bobejmując\p{L}* gen\b/giu, 'covering the gene'],
   [/^Analiza przypadku — /, 'Case analysis — '],
@@ -160,9 +163,9 @@ export function toEnWhole(text) {
 /** Pick the English value of a {pl, en} field; when English is missing or still the Polish text, translate the fixed phrases. */
 export function enOf(obj) {
   if (obj == null) return '';
-  if (typeof obj !== 'object') return toEn(obj);
+  if (typeof obj !== 'object') return toEnWhole(obj);
   const en = obj.en, pl = obj.pl;
-  return en && en !== pl ? en : toEn(pl ?? en ?? '');
+  return en && en !== pl ? en : toEnWhole(pl ?? en ?? '');
 }
 
 /**
@@ -177,7 +180,7 @@ export function startEnglishPass(isEnglish, root = document.body) {
       const el = node.parentElement;
       if (!el || el.closest(SKIP)) return;
       const t = node.textContent;
-      if (!t || !/[^\x00-\x7F]|\b(?:nie|wynik|delecj|homozygot|heterozygot|krewn|Probant|Analiza|Laboratorium)\w*/i.test(t)) return;
+      if (!t || !/\p{L}{3}/u.test(t)) return; // no words, nothing to translate
       const en = toEn(t);
       if (en !== t && !STILL_POLISH.test(en)) node.textContent = en;
       return;

@@ -119,6 +119,15 @@ function repairTruncated(s) {
  * Level 1 grid (observation / interpretation / classification ≠ diagnosis). The AI prompt does not ask for it,
  * so it is built here from what the report itself states. Only fills fields that are empty.
  */
+/** English for the usual Polish ACMG wording of a lab report (anything else: '' — never a guess). */
+function clsToEn(t) {
+  const x = String(t || '').trim();
+  const M = [[/^prawdopodobnie patogenn\p{L}*/iu, 'Likely pathogenic'], [/^patogenn\p{L}*/iu, 'Pathogenic'], [/^prawdopodobnie łagodn\p{L}*/iu, 'Likely benign'], [/^łagodn\p{L}*/iu, 'Benign'],
+    [/^(?:wariant )?o niepewnym znaczeniu|^VUS/iu, 'Variant of uncertain significance (VUS)']];
+  for (const [re, en] of M) if (re.test(x)) return x.replace(re, en).replace(/\(([^)]*)\)/, (m, inner) => (/[ąćęłńóśźż]|wariant|rearanżac/i.test(inner) ? '' : m)).trim();
+  return '';
+}
+
 export function ensureIntegrity(c) {
   if (!c || typeof c !== 'object') return c;
   const pick = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : String(x || '')).trim();
@@ -142,13 +151,14 @@ export function ensureIntegrity(c) {
       if (v.germlineLikelihood) bits.push(`zygotyczność/pochodzenie: ${v.germlineLikelihood}`);
       if (pick(v.sampleSource)) bits.push(`materiał: ${pick(v.sampleSource)}`);
       if (cls) bits.push(`klasyfikacja wg wyniku: ${cls}`);
-      const en = `Laboratory reports: ${uniq.join(' ')}${cls ? `; classification per report: ${pick({ pl: v.classification?.en || cls })}` : ''}.`;
+      const clsE = v.classification?.en && v.classification.en !== v.classification.pl ? v.classification.en : clsToEn(cls);
+      const en = `Laboratory reports: ${uniq.join(' ')}${clsE ? `; classification per report: ${clsE}` : cls ? '; classification: see the laboratory report' : ''}.`;
       ip.observedFinding = { pl: bits.join('; ') + '.', en };
     }
   }
   // the English side was assembled before the report was translated: rebuild it from the (now English) parts
   const of = ip.observedFinding;
-  const clsEn = v.classification?.en && v.classification.en !== v.classification.pl && !LOOKS_POLISH.test(v.classification.en) ? v.classification.en : '';
+  const clsEn = v.classification?.en && v.classification.en !== v.classification.pl && !LOOKS_POLISH.test(v.classification.en) ? v.classification.en : clsToEn(cls);
   if (of && typeof of === 'object' && clsEn && /^Laboratory reports:.*; classification per report:/.test(of.en || '')) {
     of.en = of.en.replace(/;\s*classification per report:.*$/, `; classification per report: ${clsEn}.`);
   }
@@ -312,16 +322,17 @@ function parseAnalysis(out, meta, text) {
 /* ---------------- English for an AI-written case ---------------- */
 // the lab text and model-internal fields are never sent; everything else with Polish but no English is
 // a text counts as Polish only when it shows it (letters or common words); codes, gene symbols, "Proband" do not
-const LOOKS_POLISH = /[ąćęłńśźżĄĆĘŁŃŚŹŻ]|\b(?:i|w|z|na|nie|oraz|się|jest|lub|dla|przez|oraz|choroba|badanie|wynik)\b/i;
+const LOOKS_POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(?:i|w|z|na|nie|oraz|jest|lub|dla|przez|choroba|badanie|wynik|patogenny|prawdopodobnie|łagodny|niepewnym|znaczeniu|wariant|dziedziczenie|autosomalne|recesywne|dominujące|rodowód|kliniczny|zespół|mutacja|nosiciel|nosicielka|ryzyko|zalecenie|zalecane|rodzice|rodzeństwo|dziecko|dzieci)\b/i;
 const NO_TRANSLATE = new Set(['rawText', 'live', 'scienceAnalysis', 'dashboardTelemetry', 'review', 'questions', 'simulator']);
 
 /** Polish texts of a case that have no English yet, as a flat { key: text } map (key = path in the case). */
-export function collectUntranslated(c, maxChars = 55000) {
+// what the worker accepts: ≤ 600 keys, ≤ 4000 characters per value, ≤ 60 000 characters of JSON (keys included)
+export function collectUntranslated(c, maxChars = 45000, maxKeys = 500) {
   const out = {};
   let size = 0;
   const add = (key, t) => {
     const v = String(t || '').trim();
-    if (!v || size + v.length > maxChars) return;
+    if (!v || v.length > 4000 || Object.keys(out).length >= maxKeys || size + v.length + key.length + 8 > maxChars) return;
     out[key] = v;
     size += v.length;
   };
@@ -349,15 +360,26 @@ export function applyTranslation(c, map) {
   for (const [key, en] of Object.entries(map || {})) {
     if (typeof en !== 'string' || !en.trim()) continue;
     const parts = key.replace(/^\./, '').split('.');
+    // only plain data paths: no prototype keys, nothing the translation never covers (lab text, database data)
+    if (parts.some((x) => x === '__proto__' || x === 'constructor' || x === 'prototype' || !/^[\w-]+$/.test(x)) || NO_TRANSLATE.has(parts[0])) continue;
     let obj = c;
     // ….pl  → set .en ;  ….pl.<i> → set .en[i] ;  ….actionPl → set .actionEn
     const last = parts[parts.length - 1];
     const idx = /^\d+$/.test(last) && parts[parts.length - 2] === 'pl' ? Number(last) : null;
     const upto = idx !== null ? parts.length - 2 : parts.length - 1;
-    for (let i = 0; i < upto && obj; i++) obj = obj[/^\d+$/.test(parts[i]) ? Number(parts[i]) : parts[i]];
+    for (let i = 0; i < upto && obj; i++) {
+      const k = /^\d+$/.test(parts[i]) ? Number(parts[i]) : parts[i];
+      obj = obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : null;
+    }
     if (!obj || typeof obj !== 'object') continue;
-    if (idx !== null) { if (!Array.isArray(obj.en) || obj.en === obj.pl) obj.en = Array.isArray(obj.pl) ? obj.pl.slice() : []; obj.en[idx] = en; n++; }
-    else if (last === 'pl') { obj.en = en; n++; }
+    if (idx !== null) {
+      if (!Array.isArray(obj.pl) || idx >= obj.pl.length) continue;
+      // English array as long as the Polish one: untranslated items keep the Polish text, no holes
+      if (!Array.isArray(obj.en) || obj.en === obj.pl || obj.en.length < obj.pl.length) obj.en = obj.pl.map((x, i) => (Array.isArray(obj.en) && obj.en[i]) || x);
+      obj.en[idx] = en;
+      n++;
+    }
+    else if (last === 'pl' && typeof obj.pl === 'string') { obj.en = en; n++; }
     else if (last === 'actionPl') { obj.actionEn = en; n++; }
   }
   return n;
@@ -370,8 +392,11 @@ export async function translateCaseToEnglish(c, accessCode) {
   const keys = Object.keys(texts);
   if (!keys.length) return { applied: 0, remaining: null };
   const { out, meta } = await proxyCall('/translate', { texts }, accessCode.trim());
-  const map = parseModelJson(out);
-  if (!map) throw new AiProxyError(meta.truncated ? 'truncated' : 'bad_output', { remaining: meta.remaining });
+  const raw = parseModelJson(out);
+  if (!raw) throw new AiProxyError(meta.truncated ? 'truncated' : 'bad_output', { remaining: meta.remaining });
+  // accept only the keys that were sent
+  const map = {};
+  for (const k of keys) if (typeof raw[k] === 'string') map[k] = raw[k];
   const applied = applyTranslation(c, map);
   return { applied, total: keys.length, remaining: meta.remaining, truncated: !!meta.truncated };
 }
@@ -419,7 +444,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
     ? "F"
     : /\b(pacjent\b|pacjenta\b|pacjentem\b|mężczyzn|chłop|syn\b|probant\b|male\b|man\b|boy\b)/i.test(input) ? "M" : "U"; // not stated: diamond
   const isRecessive = /recesyw|\bCFTR\b|mukowiscydoz|\bSMN1\b|\bSMA\b|rdzeniowy zanik mięśni|fenyloketonuri|\bPAH\b|\bGJB2\b|\bHBB\b/.test(input) || /recesyw|mukowiscydoz|fenyloketonuri/i.test(input);
-  const isXLinked = /\bDMD\b|\bFMR1\b|\bMECP2\b|\bF8\b|\bF9\b/.test(input) || /Duchenne|łamliwego X|hemofili|sprzężon|zespół Retta|Rett syndrome/i.test(input);
+  const isXLinked = /\bDMD\b|\bFMR1\b|\bMECP2\b|\bF8\b|\bF9\b/.test(input) || /Duchenne|łamliwego X|hemofili|sprzężon\p{L}* z (?:chromosomem )?X|sprzężon\p{L}* z płcią|X-linked|zespół Retta|Rett syndrome/iu.test(input); // not "hiperbilirubinemia sprzężona"
   const isCytogenetic = Boolean(karyotypeMatch) || /kariotyp|poronień|poronienia|aberracj|chromosom/i.test(input);
 
   // Collect ALL genes in order of appearance (fixed list + "gen(u/ie/y/ów) XYZ" + "XYZ:c." + lists after "geny")
@@ -462,7 +487,9 @@ export function analyzeOfflineGeneralGenetics({ text }) {
   const arLike = isRecessive || /^homozygota$|złożona/.test(zygosity);
   const hgvs_p = hgvsPMatch ? hgvsPMatch[0] : "";
 
-  const inheritancePl = isRecessive
+  // a homozygote / compound heterozygote outside the known lists still points to recessive inheritance
+  const arGuess = isRecessive || (arLike && !isXLinked);
+  const inheritancePl = arGuess
     ? "Autosomalne recesywne (AR — 25% ryzyka dla kolejnego dziecka pary nosicieli)"
     : isXLinked
       ? "Sprzężone z chromosomem X (X-linked — 50% ryzyka dla synów nosicielki)"
@@ -470,7 +497,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         ? "Chromosomowe / Cytogenetyczne (ryzyko niezrównoważonych gamet)"
         : "Autosomalne dominujące (AD — 50% ryzyka dla krewnych I stopnia)";
 
-  const inheritanceEn = isRecessive
+  const inheritanceEn = arGuess
     ? "Autosomal Recessive (AR — 25% recurrence risk for carrier couple)"
     : isXLinked
       ? "X-Linked (50% risk for sons of a female carrier)"

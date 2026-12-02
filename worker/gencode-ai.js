@@ -99,7 +99,7 @@ export default {
       const t = body && typeof body.texts === 'object' && !Array.isArray(body.texts) ? body.texts : null;
       if (!t) return json(400, { error: 'empty' });
       toTranslate = {};
-      for (const [k, v] of Object.entries(t).slice(0, 600)) if (typeof v === 'string' && v.trim() && /^[\w.\-]{1,120}$/.test(k)) toTranslate[k] = v.slice(0, 4000);
+      for (const [k, v] of Object.entries(t).slice(0, 600)) if (typeof v === 'string' && v.trim() && v.length <= 4000 && /^[\w.\-]{1,120}$/.test(k) && !/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k)) toTranslate[k] = v;
       if (!Object.keys(toTranslate).length) return json(400, { error: 'empty' });
       if (JSON.stringify(toTranslate).length > MAX_TRANSLATE) return json(413, { error: 'too_large' });
     } else {

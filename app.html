@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=gencode9" />
-  <link rel="stylesheet" href="./theme-landing.css?v=23" />
+  <link rel="stylesheet" href="./theme-landing.css?v=24" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -764,7 +764,7 @@
           <!-- Where to go: NFZ genetic counselling clinics, loaded live only after the button is pressed -->
           <div id="gc-clinics" class="gc-clinics">
             <h4 data-i18n="clinics_title">🏥 Gdzie się zgłosić po wyniku?</h4>
-            <p class="gc-clinics-lead" data-i18n="clinics_lead">Wynik omawia lekarz genetyk w poradni genetycznej. Na NFZ potrzebne jest skierowanie od lekarza (np. rodzinnego lub specjalisty). Przy wynikach dotyczących ryzyka nowotworów można też zgłosić się do poradni onkogenetycznej w ośrodku onkologicznym.</p>
+            <p class="gc-clinics-lead">Wynik omawia lekarz genetyk w poradni genetycznej. Na NFZ potrzebne jest skierowanie od lekarza (np. rodzinnego lub specjalisty). Przy wynikach dotyczących ryzyka nowotworów można też zgłosić się do poradni onkogenetycznej w ośrodku onkologicznym.</p>
             <button id="btn-show-clinics" type="button" class="btn-outline-pill" aria-expanded="false" aria-controls="gc-clinics-panel" data-i18n="clinics_btn">📍 Pokaż poradnie genetyczne w moim województwie</button>
             <div id="gc-clinics-panel" hidden>
               <label class="form-label" for="gc-clinics-province" data-i18n="clinics_province">Województwo</label>
@@ -1013,9 +1013,9 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <span class="section-eyebrow" style="margin-bottom:6px;">MODUŁ SAMPLES &amp; CASES • GENCODE®</span>
-          <h2 id="case-modal-title" style="font-family:var(--font-display); font-size:1.25rem; font-weight:800;">
-            Wybierz lub wprowadź przypadek kliniczny do analizy
+          <span class="section-eyebrow" style="margin-bottom:6px;" data-i18n="cm_eyebrow">NOWY WYNIK • GENCODE®</span>
+          <h2 id="case-modal-title" style="font-family:var(--font-display); font-size:1.25rem; font-weight:800;" data-i18n="cm_title">
+            Dodaj wynik badania do analizy
           </h2>
         </div>
         <button id="btn-close-case-modal" class="modal-close" type="button" aria-label="Zamknij">✕</button>
@@ -1034,11 +1034,11 @@
 
       <div class="modal-grid">
         <div>
-          <label class="form-label" for="custom-case-textarea">
+          <label class="form-label" for="custom-case-textarea" data-i18n="cm_paste">
             …albo wklej tekst wyniku / opis przypadku
           </label>
           <div id="case-review" class="gc-case-review" aria-live="polite" hidden></div>
-          <textarea id="custom-case-textarea" class="form-textarea" placeholder="Wklej treść zadania lub opis pacjenta, np.: Pacjentka 34 l., trzy poronienia samoistne, lub opis rodziny z chorobą monogenową / wariantem HGVS..."></textarea>
+          <textarea id="custom-case-textarea" class="form-textarea" placeholder="Wklej tekst wyniku badania lub opis pacjenta, np.: Pacjentka 34 l., trzy poronienia samoistne, lub opis rodziny z chorobą monogenową / wariantem HGVS..."></textarea>
 
           <div class="gc-ai-box" id="gc-ai-box" hidden>
             <label class="gc-ai-use"><input id="ai-use" type="checkbox"> <span data-i18n="ai_use_label">Użyj analizy AI (zużywa dzienny limit; bez zaznaczenia — analiza lokalna i bazy na żywo)</span></label>
@@ -1051,14 +1051,14 @@
         </div>
 
         <div>
-          <label class="form-label">Plik z wynikiem badania</label>
+          <label class="form-label" data-i18n="cm_file">Plik z wynikiem badania</label>
           <label class="upload-dropzone" for="case-image-input">
             <input id="case-image-input" type="file" accept=".pdf,application/pdf,image/*,.txt,text/plain" class="hidden" />
             <div style="font-size: 1.5rem; margin-bottom: 6px;">📄</div>
-            <div style="font-size: 0.84rem; font-weight: 700; color: var(--text-primary);">
+            <div style="font-size: 0.84rem; font-weight: 700; color: var(--text-primary);" data-i18n="cm_drop">
               Kliknij lub upuść tu plik z wynikiem
             </div>
-            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">
+            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;" data-i18n="cm_drop_hint">
               PDF z laboratorium — analiza ruszy od razu. Zdjęcie lub skan — najpierw zobaczysz przepisany tekst do sprawdzenia. Plik jest odczytywany w przeglądarce; PESEL i dane osobowe są usuwane, zanim cokolwiek zostanie wysłane.
             </div>
             <div id="case-file-info" class="gc-file-info" aria-live="polite"></div>
@@ -1068,7 +1068,7 @@
       </div>
 
       <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px; padding-top:14px; border-top:1px solid var(--border-hairline);">
-        <button id="btn-cancel-case-modal" type="button" class="btn-outline-pill">Anuluj</button>
+        <button id="btn-cancel-case-modal" type="button" class="btn-outline-pill" data-i18n="cm_cancel">Anuluj</button>
         <p id="gc-case-error" class="gc-case-error" role="alert" hidden></p>
         <button id="btn-run-case-analysis" type="button" class="btn-accent-pill">
           <span id="btn-run-case-label">Uruchom analizę i wygeneruj raport</span>
@@ -1089,7 +1089,7 @@
   </button>
 
   <script src="./js/ui-enhancements.js?v=6" defer></script>
-  <script type="module" src="./js/app.js?v=gencode72"></script>
+  <script type="module" src="./js/app.js?v=gencode73"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">

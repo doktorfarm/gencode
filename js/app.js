@@ -10,16 +10,16 @@
  */
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
-import { renderPedigreeSVG } from './pedigree.js?v=gencode20';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode29';
+import { renderPedigreeSVG } from './pedigree.js?v=gencode21';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode30';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=6';
-import { PROVINCES, fetchClinics } from './clinics.js?v=3';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=33';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=7';
+import { PROVINCES, fetchClinics } from './clinics.js?v=4';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=34';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=21';
+import { requestReview, reviewAvailable } from './review.js?v=22';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -81,8 +81,16 @@ const UI_TRANSLATIONS = {
     level2_pill: 'POZIOM 2 • ROZSZERZONA INTERPRETACJA KLINICZNA',
     level3_pill: 'POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA',
     live_check: 'Sprawdź w bazach',
+    cm_eyebrow: 'NOWY WYNIK • GENCODE®',
+    cm_title: 'Dodaj wynik badania do analizy',
+    cm_paste: '…albo wklej tekst wyniku / opis przypadku',
+    cm_file: 'Plik z wynikiem badania',
+    cm_drop: 'Kliknij lub upuść tu plik z wynikiem',
+    cm_drop_hint: 'PDF z laboratorium — analiza ruszy od razu. Zdjęcie lub skan — najpierw zobaczysz przepisany tekst do sprawdzenia. Plik jest odczytywany w przeglądarce; PESEL i dane osobowe są usuwane, zanim cokolwiek zostanie wysłane.',
+    cm_cancel: 'Anuluj',
     clinics_title: '🏥 Gdzie się zgłosić po wyniku?',
-    clinics_lead: 'Wynik omawia lekarz genetyk w poradni genetycznej. Na NFZ potrzebne jest skierowanie od lekarza (np. rodzinnego lub specjalisty). Przy wynikach dotyczących ryzyka nowotworów można też zgłosić się do poradni onkogenetycznej w ośrodku onkologicznym.',
+    clinics_lead: 'Wynik omawia lekarz genetyk w poradni genetycznej. Na NFZ potrzebne jest skierowanie od lekarza (np. rodzinnego lub specjalisty).',
+    clinics_onco: ' Przy wynikach dotyczących ryzyka nowotworów można też zgłosić się do poradni onkogenetycznej w ośrodku onkologicznym.',
     clinics_btn: '📍 Pokaż poradnie genetyczne w moim województwie',
     clinics_province: 'Województwo',
     clinics_choose: '— wybierz —',
@@ -204,8 +212,16 @@ const UI_TRANSLATIONS = {
     level2_pill: 'LEVEL 2 • EXTENDED CLINICAL INTERPRETATION',
     level3_pill: 'LEVEL 3 • ADVANCED BIOINFORMATIC EVIDENCE & PROVENANCE',
     live_check: 'Check databases',
+    cm_eyebrow: 'NEW RESULT • GENCODE®',
+    cm_title: 'Add a test result for analysis',
+    cm_paste: '…or paste the result text / case description',
+    cm_file: 'Result file',
+    cm_drop: 'Click or drop the result file here',
+    cm_drop_hint: 'Lab PDF — the analysis starts at once. Photo or scan — you will first see the transcribed text to check. The file is read in the browser; the PESEL number and personal data are removed before anything is sent.',
+    cm_cancel: 'Cancel',
     clinics_title: '🏥 Where to go with this result?',
-    clinics_lead: 'The result is discussed by a clinical geneticist at a genetic counselling clinic. Under the NFZ (Polish public health insurance) a referral from a doctor (e.g. GP or specialist) is needed. For results about cancer risk, an oncogenetics clinic at a cancer centre is also an option.',
+    clinics_lead: 'The result is discussed by a clinical geneticist at a genetic counselling clinic. Under the NFZ (Polish public health insurance) a referral from a doctor (e.g. GP or specialist) is needed.',
+    clinics_onco: ' For results about cancer risk, an oncogenetics clinic at a cancer centre is also an option.',
     clinics_btn: '📍 Show genetic clinics in my voivodeship',
     clinics_province: 'Voivodeship (region)',
     clinics_choose: '— choose —',
@@ -882,6 +898,17 @@ class ClinicalGeneticsWorkspace {
         aiFallback = aiErr.code;
         analyzedCase = analyzeOfflineGeneralGenetics({ text: sourceText, lang: this.lang });
       }
+      // nothing genetic found in the text: say so instead of building a report around "Gene / Locus"
+      if (analyzedCase.variant?.gene === 'Gen / Locus' && /nieodczytany/.test(analyzedCase.variant?.hgvs_c || '')) {
+        const el = document.getElementById('gc-case-error');
+        if (el) {
+          el.textContent = this.lang === 'pl'
+            ? 'Nie znaleziono w tekście nazwy genu ani zapisu zmiany (np. BRCA1 c.68_69del albo chr12:21007962-21392730). Sprawdź, czy wklejony jest cały wynik — raport nie został utworzony.'
+            : 'No gene name or variant notation was found in the text (e.g. BRCA1 c.68_69del or chr12:21007962-21392730). Check that the whole result was pasted — no report was created.';
+          el.hidden = false;
+        }
+        return;
+      }
       if (accessCode && !aiFallback) { try { localStorage.setItem(AI_CODE_KEY, accessCode); } catch (e) { /* storage blocked */ } }
       // keep the result text with the case (the live database check reads coordinates / c. notation from it);
       // for a photo sent to the AI this is the locally OCR-ed, already redacted text
@@ -1097,6 +1124,7 @@ class ClinicalGeneticsWorkspace {
     this.setAudienceMode(this.audienceMode, false);
     // English: also the fixed Polish phrases written by the app rules (variant descriptions, notes, labels)
     if (lang === 'en') this._enPass?.run();
+    if (!document.getElementById('gc-clinics-panel')?.hidden) this.renderClinics();
   }
 
   applyTranslations() {
@@ -1126,27 +1154,37 @@ class ClinicalGeneticsWorkspace {
       btn.setAttribute('aria-expanded', String(open));
       if (open) sel.focus();
     });
-    sel.addEventListener('change', async () => {
-      const pl = this.lang === 'pl';
-      if (!sel.value) { out.innerHTML = ''; return; }
-      out.textContent = pl ? 'Pobieranie danych z NFZ…' : 'Loading NFZ data…';
-      try {
-        const list = await fetchClinics(sel.value);
-        if (!list.length) { out.textContent = pl ? 'NFZ nie podaje poradni genetycznych w tym województwie — sprawdź województwo sąsiednie.' : 'The NFZ lists no genetic clinics in this voivodeship — check a neighbouring one.'; return; }
-        const e = escapeHtml;
-        out.innerHTML = `<ul>${list.map((k) => {
-          const map = Number.isFinite(k.lat) && Number.isFinite(k.lon) ? `https://www.openstreetmap.org/?mlat=${k.lat}&mlon=${k.lon}#map=17/${k.lat}/${k.lon}` : '';
-          const tel = k.phone.replace(/[^\d+]/g, '');
-          const wait = k.waitDays != null ? `${pl ? 'średni czas oczekiwania' : 'average wait'}: ~${k.waitDays} ${pl ? 'dni' : 'days'}${k.updated ? ` (NFZ, ${e(k.updated)})` : ''}` : '';
-          return `<li><b>${e(k.provider)}</b>${k.children ? ` <span class="gc-clinic-kids">${pl ? 'dla dzieci' : 'for children'}</span>` : ''}
-            <div>${e(k.address)}, ${e(k.town)}${map ? ` · <a href="${e(map)}" target="_blank" rel="noopener">${pl ? 'mapa' : 'map'}</a>` : ''}</div>
-            ${k.phone ? `<div>☎ <a href="tel:${e(tel)}">${e(k.phone)}</a></div>` : ''}
-            ${wait ? `<div class="gc-ev-muted">${wait}</div>` : ''}</li>`;
-        }).join('')}</ul>`;
-      } catch (err) {
-        out.textContent = pl ? 'Nie udało się pobrać danych z NFZ. Spróbuj ponownie albo zadzwoń na infolinię NFZ: 800 190 590.' : 'Could not load NFZ data. Try again or call the NFZ hotline: 800 190 590.';
-      }
-    });
+    sel.addEventListener('change', () => this.renderClinics());
+  }
+
+  /** Draws the clinic list for the chosen voivodeship (also again after a language switch, from the cache). */
+  async renderClinics() {
+    const sel = document.getElementById('gc-clinics-province');
+    const out = document.getElementById('gc-clinics-list');
+    if (!sel || !out) return;
+    const pl = this.lang === 'pl';
+    if (!sel.value) { out.innerHTML = ''; return; }
+    out.textContent = pl ? 'Pobieranie danych z NFZ… (do kilkunastu sekund)' : 'Loading NFZ data… (up to 15–20 seconds)';
+    try {
+      const list = await fetchClinics(sel.value);
+      if (!list.length) { out.textContent = pl ? 'NFZ nie podaje poradni genetycznych w tym województwie — sprawdź województwo sąsiednie.' : 'The NFZ lists no genetic clinics in this voivodeship — check a neighbouring one.'; return; }
+      const e = escapeHtml;
+      const note = pl
+        ? `<p class="gc-clinics-note">${list.length} ${list.length === 1 ? 'poradnia' : list.length % 10 >= 2 && list.length % 10 <= 4 && (list.length % 100 < 12 || list.length % 100 > 14) ? 'poradnie' : 'poradni'}, od najkrótszego średniego czasu oczekiwania. „Średni czas” to dane NFZ dla pacjentów w stanie stabilnym — przy pilnej sprawie lekarz może wpisać na skierowaniu „pilne”; warto też zapytać o termin z listy rezerwowej.</p>`
+        : `<p class="gc-clinics-note">${list.length} clinic(s), shortest average wait first. The “average wait” is NFZ data for stable patients — for an urgent case the doctor can mark the referral “urgent”; also ask about cancellations.</p>`;
+      out.innerHTML = note + `<ul>${list.map((k) => {
+        const map = Number.isFinite(k.lat) && Number.isFinite(k.lon) ? `https://www.openstreetmap.org/?mlat=${k.lat}&mlon=${k.lon}#map=17/${k.lat}/${k.lon}` : '';
+        const wait = k.waitDays != null ? `${pl ? 'średni czas oczekiwania' : 'average wait'}: ~${k.waitDays} ${pl ? 'dni' : 'days'}${k.updated ? ` (NFZ, ${e(k.updated)})` : ''}` : (pl ? 'czas oczekiwania: brak danych NFZ' : 'waiting time: no NFZ data');
+        const phone = k.tel ? `<a class="gc-clinic-link" href="tel:${e(k.tel.href)}">☎ ${e(k.tel.text)}</a>` : k.phone ? `☎ ${e(k.phone)}` : '';
+        const mapLink = map ? `<a class="gc-clinic-link" href="${e(map)}" target="_blank" rel="noopener" aria-label="${pl ? 'Mapa' : 'Map'}: ${e(k.provider)}">🗺 ${pl ? 'mapa' : 'map'}</a>` : '';
+        return `<li><b>${e(k.provider)}</b>${k.children ? ` <span class="gc-clinic-kids">${pl ? 'dla dzieci' : 'for children'}</span>` : ''}
+          <div>${e(k.address)}, ${e(k.town)}</div>
+          <div class="gc-clinic-actions">${phone}${mapLink}</div>
+          <div class="gc-ev-muted">${wait}</div></li>`;
+      }).join('')}</ul>`;
+    } catch (err) {
+      out.textContent = pl ? 'Nie udało się pobrać danych z NFZ. Spróbuj ponownie albo zadzwoń na infolinię NFZ: 800 190 590.' : 'Could not load NFZ data. Try again or call the NFZ hotline: 800 190 590.';
+    }
   }
 
   /** Built-in demo cases may carry authored HTML; everything else (uploaded, AI, links) is escaped. */
@@ -1325,6 +1363,13 @@ class ClinicalGeneticsWorkspace {
     const c = this.activeCase;
 
     ensureIntegrity(c); // first: the evidence card checks what still needs English
+    // "where to go": the oncogenetics sentence only for cancer-predisposition genes
+    const leadEl = document.querySelector('#gc-clinics .gc-clinics-lead');
+    if (leadEl) {
+      const dict = UI_TRANSLATIONS[this.lang];
+      const onco = /\b(BRCA1|BRCA2|PALB2|ATM|CHEK2|TP53|MLH1|MSH2|MSH6|PMS2|EPCAM|APC|MUTYH|PTEN|CDH1|STK11|RAD51C|RAD51D|BRIP1|BARD1|NF1|NF2|RET|VHL|MEN1|SDH[ABCD]|BAP1|CDKN2A|CDK4|POLE|POLD1|SMAD4|BMPR1A|RB1|WT1|DICER1|FH|FLCN|MET)\b/.test(String(c.variant?.gene || ''));
+      leadEl.textContent = dict.clinics_lead + (onco ? dict.clinics_onco : '');
+    }
     this.renderDashboardTelemetry();
     this.renderEvidenceSummary();
 
