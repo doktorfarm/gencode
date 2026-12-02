@@ -147,10 +147,16 @@ export function ensureIntegrity(c) {
     }
   }
   // the English side was assembled before the report was translated: rebuild it from the (now English) parts
+  const of = ip.observedFinding;
+  const clsEn = v.classification?.en && v.classification.en !== v.classification.pl && !LOOKS_POLISH.test(v.classification.en) ? v.classification.en : '';
+  if (of && typeof of === 'object' && clsEn && /^Laboratory reports:.*; classification per report:/.test(of.en || '')) {
+    of.en = of.en.replace(/;\s*classification per report:.*$/, `; classification per report: ${clsEn}.`);
+  }
   const ii = ip.inferredInterpretation;
-  if (ii && typeof ii === 'object' && /^Inheritance:/.test(ii.en || '') && LOOKS_POLISH.test(ii.en)) {
-    const parts = [c.inheritanceMode?.en && `Inheritance: ${c.inheritanceMode.en}.`, c.q2Analysis?.verdictBanner?.en].filter((x) => x && !LOOKS_POLISH.test(x));
-    if (parts.length) ii.en = parts.join(' ');
+  const vb = c.q2Analysis?.verdictBanner;
+  if (ii && typeof ii === 'object' && /^Inheritance:/.test(ii.en || '') && vb?.en && vb.en !== vb.pl) {
+    const parts = [c.inheritanceMode?.en && `Inheritance: ${c.inheritanceMode.en}.`, vb.en].filter(Boolean);
+    ii.en = parts.join(' ');
   }
   if (empty(ip.inferredInterpretation)) {
     const inh = pick(c.inheritanceMode);
@@ -324,7 +330,8 @@ export function collectUntranslated(c, maxChars = 55000) {
     if (Array.isArray(node)) { node.forEach((x, i) => walk(x, `${path}.${i}`)); return; }
     if ('pl' in node && 'en' in node) {
       // no English yet, English = the Polish copy, or "English" that is still Polish
-      const needs = (pl, en) => typeof pl === 'string' && LOOKS_POLISH.test(pl) && (!en || en === pl || LOOKS_POLISH.test(en));
+      const english = (t) => /\b(?:the|and|of|for|with|in|is|are|to)\b/i.test(t);
+      const needs = (pl, en) => typeof pl === 'string' && LOOKS_POLISH.test(pl) && (!en || en === pl || (LOOKS_POLISH.test(en) && !english(en)));
       if (typeof node.pl === 'string') { if (needs(node.pl, node.en)) add(`${path}.pl`, node.pl); }
       else if (Array.isArray(node.pl)) node.pl.forEach((x, i) => { if (needs(x, Array.isArray(node.en) ? node.en[i] : '')) add(`${path}.pl.${i}`, x); });
       return;
