@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022129';
-import { toEn } from './report-en.js?v=202612022129';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022142';
+import { toEn } from './report-en.js?v=202612022142';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -847,8 +847,36 @@ function deepReplace(node, from, to, depth = 0) {
 const tidy = (t) => (typeof t === 'string' ? t.replace(/\s+\)/g, ')').replace(/\(\s+/g, '(').replace(/\s{2,}/g, ' ') : t);
 
 /* ---------------- offline report: texts by clinical scenario (replaces generic templates) ---------------- */
+/** Class tier from a classification text: 'P' (pathogenic / likely), 'VUS', 'B' (benign / likely), 'CONFLICT' or ''. */
+export function classTier(t) {
+  const s = String(t || '');
+  if (!s || /niesklasyfikowan|not classified/i.test(s)) return '';
+  if (/conflict|sprzeczn/i.test(s)) return 'CONFLICT';
+  if (/\bVUS\b|niepewn\p{L}* znaczeni|uncertain|\bklas[aąy]\s*3\b|\bclass\s*3\b/iu.test(s)) return 'VUS';
+  if (/łagodn|benign|\bklas[aąy]\s*[12]\b|\bclass\s*[12]\b/iu.test(s)) return 'B';
+  if (/patogen|chorobotw|pathogenic|\bklas[aąy]\s*[45]\b|\bclass\s*[45]\b/iu.test(s)) return 'P';
+  return '';
+}
+/** The laboratory's own class: the classification field, else the "Klasyfikacja …" line of the report text. */
+export function labTier(c) {
+  const own = classTier(c.variant?.classification?.pl);
+  if (own) return own;
+  const line = String(c.rawText?.pl || '').match(/klasyfikacja[^\n]*/i)?.[0] || '';
+  return classTier(line);
+}
+const TIER_PL = { P: 'patogenny / prawdopodobnie patogenny', VUS: 'o niepewnym znaczeniu (VUS)', B: 'łagodny / prawdopodobnie łagodny' };
+const TIER_EN = { P: 'pathogenic / likely pathogenic', VUS: 'of uncertain significance (VUS)', B: 'benign / likely benign' };
+
+/** Genes of recessive diseases inside a deletion (ClinGen dosage score 30), at most 6. */
+function cnvArGenes(c) {
+  if (c.live?.cnv?.isDup || c.scienceAnalysis?.cnvIsDup) return [];
+  return Object.entries(c.scienceAnalysis?.clingen?.genes || {}).filter(([, e]) => e?.dosage?.hi === 30).map(([g]) => g).slice(0, 6);
+}
+
 function scenarioOf(c, live) {
   if (c.hgvsInvalid) return 'INVALID';
+  // a VUS is not used for predictive testing or risk numbers, whatever the inheritance
+  if (live.kind === 'small' && labTier(c) === 'VUS') return 'VUS';
   const k = c.inheritanceClass;
   const z = String(c.variant?.germlineLikelihood || '').toLowerCase();
   const ch = c.compoundHet;
@@ -884,6 +912,12 @@ function addRelatives(c, sc, live) {
     AR_AFFECTED: {
       sibs: ['25% chorzy, 50% nosiciele (gdy rodzice są nosicielami)', '25% affected, 50% carriers (if both parents carry it)', `Badanie celowane ${what} — rodzeństwo z objawami w pierwszej kolejności`, 'Targeted testing — symptomatic siblings first'],
       kids: ['Nosiciele (zwykle zdrowi), chyba że partner też jest nosicielem', 'Carriers (usually healthy) unless the partner is also a carrier', 'Badanie nosicielstwa u partnera przy planowaniu rodziny', 'Partner carrier testing for family planning']
+    },
+    VUS: {
+      sibs: ['Nie dotyczy — wariant o niepewnym znaczeniu nie służy do oceny ryzyka', 'Not applicable — a variant of uncertain significance is not used to estimate risk',
+        `Badanie ${what} tylko u krewnych z objawami (badanie segregacji); u pozostałych ocena kliniczna wg wywiadu`, 'Testing only in affected relatives (segregation study); clinical assessment for the others as advised'],
+      kids: ['Nie dotyczy — wariant o niepewnym znaczeniu nie służy do oceny ryzyka', 'Not applicable — a variant of uncertain significance is not used to estimate risk',
+        'Bez badań predykcyjnych w kierunku tego wariantu; ocena kliniczna wg zaleceń lekarza', 'No predictive testing for this variant; clinical assessment as advised by the doctor']
     },
     AR_CARRIER: {
       sibs: ['50% nosiciele', '50% carriers', `Badanie nosicielstwa ${what} (opcjonalnie, przy planowaniu rodziny)`, 'Carrier testing (optional, for family planning)'],
@@ -940,7 +974,9 @@ function rewriteForScenario(c, live, opts = {}) {
   // one gene or several (a deletion over two genes, a panel): the patient text must agree in number
   const manyGenes = cnvGenes.length > 1 || /\s\/\s/.test(String(gene || ''));
   const withGene = manyGenes ? 'z tymi genami' : 'z tym genem';
-  const healthy = /\bzdrow|bez objaw|nosicielstw/.test(raw) && !/mukowiscydoz|choroba|objawy:/.test(raw);
+  // "healthy / no symptoms / carrier screening" — a disease named for a relative ("mukowiscydoza u kuzyna") does not undo it,
+  // only the patient's own illness or a list of symptoms does
+  const healthy = /\bzdrow|bez objaw|nosicielstw/.test(raw) && !/objawy\s*:|\b(?:jest|będąc\p{L}*)\s+chor|\bchoruje\b|\bchor[aey]\s+na\b|u\s+(?:pacjent\p{L}*|osoby badanej)\s+(?:stwierdzono|rozpoznano)/u.test(raw);
   const P = {}; // patient texts
   const F = {}; // family plan: parents, sibs, proband
   let counsel = '';
@@ -952,6 +988,14 @@ function rewriteForScenario(c, live, opts = {}) {
       F.parents = { test: 'Wstrzymane — najpierw potwierdzenie poprawnego zapisu wariantu w laboratorium', risk: 'Do ustalenia' };
       F.proband = { test: 'Potwierdzenie zapisu wariantu w laboratorium (oryginał wyniku)' };
       counsel = 'Zapis wariantu nie zgadza się z sekwencją referencyjną — przed jakąkolwiek interpretacją i badaniami w rodzinie należy potwierdzić wynik w laboratorium.';
+      break;
+    case 'VUS':
+      P.summary = `Wykryto zmianę w genie ${gene} (${whatPatient}), którą laboratorium oceniło jako zmianę o niepewnym znaczeniu. Dziś nie wiadomo, czy ma ona związek z chorobą — taki wynik ani nie potwierdza, ani nie wyklucza genetycznej przyczyny objawów. Znaczenie wyniku omówi lekarz genetyk.`;
+      P.heredity = 'Zmianę można przekazać dziecku (1 na 2), ale dopóki jej znaczenie jest niepewne, nie wiadomo, czy wiąże się z ryzykiem choroby. Dlatego nie wylicza się na jej podstawie ryzyka dla krewnych.';
+      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — opieka nad Tobą opiera się na objawach i wywiadzie, nie na tej zmianie.', 'Krok 2: Krewni z objawami mogą zostać zaproszeni do badania tej zmiany — pomaga to ustalić jej znaczenie (badanie segregacji).', 'Krok 3: Krewnych bez objawów nie bada się w kierunku tej zmiany; o ich badaniach kontrolnych decyduje lekarz na podstawie wywiadu rodzinnego.', 'Krok 4: Ocena zmiany może się zmienić wraz z nowymi danymi — warto co kilka lat zapytać laboratorium lub poradnię o ponowną interpretację.'];
+      F.parents = { test: `Badanie ${what} tylko jako badanie segregacji, w porozumieniu z lekarzem genetykiem (pomaga ocenić znaczenie wariantu)`, risk: 'Nie dotyczy — znaczenie wariantu niepewne' };
+      F.proband = { phenotype: healthy ? 'unaffected' : CLINICAL_HISTORY.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; opieka wg obrazu klinicznego (nie na podstawie VUS); ponowna interpretacja wariantu w przyszłości' };
+      counsel = 'VUS: wynik nie służy do decyzji klinicznych ani do badań predykcyjnych u krewnych. Badanie segregacji tylko u krewnych z objawami; ponowna interpretacja co kilka lat; opieka nad probantem i przesiew kliniczny w rodzinie wg fenotypu i wywiadu.';
       break;
     case 'AR_CARRIER':
       P.summary = `Wykryto jedną zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Choroba związana ${withGene} rozwija się dopiero wtedy, gdy zmienione są obie kopie genu. Z jedną zmianą jest się zwykle zdrowym nosicielem.`;
@@ -1013,6 +1057,7 @@ function rewriteForScenario(c, live, opts = {}) {
       F.parents = { test: 'Badanie rodziców (MLPA / FISH / mikromacierz) — czy CNV jest dziedziczona, czy de novo', risk: 'Najczęściej de novo — do ustalenia' };
       F.proband = { phenotype: /wada|objaw|opóźn|chor|tetralog/.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne i opieka specjalistów zgodnie z zespołem' };
       counsel = 'CNV z udowodnioną haploinsuficjencją (ClinGen): często de novo; badanie rodziców (MLPA/FISH/mikromacierz) określa ryzyko powtórzenia — przy de novo niskie (ryzyko mozaikowatości germinalnej), przy dziedziczeniu 50%.';
+      if (cnvArGenes(c).length) counsel += ` Delecja może odsłonić chorobę recesywną, jeśli na drugim allelu jest wariant w genie AR z regionu (ClinGen: ${cnvArGenes(c).join(', ')}) — przy nietypowym obrazie klinicznym rozważyć badanie tych genów.`;
       break;
     default:
       return;
@@ -1035,6 +1080,14 @@ function rewriteForScenario(c, live, opts = {}) {
         FE.parents = { test: 'On hold — first the laboratory confirms the variant notation', risk: 'To be determined' };
         FE.proband = { test: 'Laboratory confirmation of the variant notation (original report)' };
         counselEn = 'The variant notation does not match the reference sequence — confirm the result with the laboratory before any interpretation or family testing.';
+        break;
+      case 'VUS':
+        E.summary = `A change was found in the ${gene} gene (${whatEn}), which the laboratory classified as a change of uncertain significance. Today it is not known whether it is linked to disease — such a result neither confirms nor rules out a genetic cause of symptoms. A clinical geneticist will discuss what it means.`;
+        E.heredity = 'The change can be passed on to a child (1 in 2), but while its significance is uncertain it is not known whether it carries any risk of disease. For this reason no risk for relatives is calculated from it.';
+        E.steps = ['Step 1: Discuss the result with a clinical geneticist — your care is based on your symptoms and history, not on this change.', 'Step 2: Relatives with symptoms may be invited to be tested for this change — this helps to establish its significance (segregation study).', 'Step 3: Relatives without symptoms are not tested for this change; the doctor decides on their check-ups based on the family history.', 'Step 4: The assessment of the change may change with new data — it is worth asking the laboratory or clinic for a re-interpretation every few years.'];
+        FE.parents = { test: `Testing for ${what} only as a segregation study, agreed with the clinical geneticist (helps to assess the variant)`, risk: 'Not applicable — significance uncertain' };
+        FE.proband = { test: 'Genetic counselling; care based on the clinical picture (not on the VUS); re-interpretation of the variant in the future' };
+        counselEn = 'VUS: the result is not used for clinical decisions or predictive testing of relatives. Segregation testing only in affected relatives; re-interpretation every few years; care of the proband and clinical screening of the family by phenotype and history.';
         break;
       case 'AR_CARRIER':
         E.summary = `One change was found in the ${gene} gene (${whatEn})${asDb}. The disease linked to ${withGeneEn} develops only when both copies of the gene are changed. With one change, a person is usually a healthy carrier.`;
@@ -1089,6 +1142,7 @@ function rewriteForScenario(c, live, opts = {}) {
         FE.parents = { test: 'Parental testing (MLPA / FISH / microarray) — inherited or de novo CNV', risk: 'Most often de novo — to be determined' };
         FE.proband = { test: 'Genetic counselling and specialist care for the syndrome' };
         counselEn = 'CNV with established haploinsufficiency (ClinGen): often de novo; parental testing (MLPA/FISH/microarray) sets the recurrence risk — low if de novo (germline mosaicism risk), 50% if inherited.';
+        if (cnvArGenes(c).length) counselEn += ` The deletion may unmask a recessive disease if the other allele carries a variant in an AR gene of the region (ClinGen: ${cnvArGenes(c).join(', ')}) — with an atypical clinical picture consider testing these genes.`;
         break;
     }
   }
@@ -1102,9 +1156,38 @@ function rewriteForScenario(c, live, opts = {}) {
   // write back
   const pr = (c.patientReport = c.patientReport || {});
   // the AI's summary and next steps are kept (narrative); the inheritance / risk explanation is always the rules' one
-  if (!opts.keepNarrative || !pr.summary?.pl) pr.summary = { pl: P.summary, en: E.summary || P.summary };
+  // a VUS: the patient wording is always the rules' one (no "harmless" or "causes the disease" from the AI)
+  const own = !opts.keepNarrative || sc === 'VUS';
+  if (own || !pr.summary?.pl) pr.summary = { pl: P.summary, en: E.summary || P.summary };
   pr.hereditaryExplanation = { pl: P.heredity, en: E.heredity || P.heredity };
-  if (!opts.keepNarrative || !pr.simpleSteps?.pl?.length) pr.simpleSteps = { pl: P.steps, en: E.steps || P.steps };
+  if (own || !pr.simpleSteps?.pl?.length) pr.simpleSteps = { pl: P.steps, en: E.steps || P.steps };
+  if (sc === 'VUS') {
+    const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});
+    t.cond2 = { title: both('Ryzyko powtórzenia', 'Recurrence risk'), sub: both('nie wylicza się dla VUS', 'not calculated for a VUS'), val: '—', unit: '', activeTick: 1 };
+    t.gauge = { ...(t.gauge || {}), val: '—', unit: both('VUS — nie dotyczy', 'VUS — not applicable'), dashArray: '0 302' };
+  }
+  // the laboratory's class differs from ClinVar (with review stars): say so to the doctor and the patient
+  {
+    const lab = labTier(c);
+    const x0 = (c.scienceAnalysis?.variants || []).find((x) => x.clinvar?.classification);
+    const cv = classTier(x0?.clinvar?.classification);
+    const DOC = 'Rozbieżność klasyfikacji:';
+    const PAT = 'Uwaga: laboratorium oceniło';
+    const strip = (o, mark) => { if (o?.pl) o.pl = o.pl.replace(new RegExp(`\\s*${mark}[^]*$`), ''); if (o?.en) o.en = o.en.replace(/\s*(?:Classification discrepancy:|Note: the laboratory classified)[^]*$/, ''); };
+    strip(c.q2Analysis?.verdictBanner, DOC);
+    strip(pr.summary, PAT);
+    if (lab && cv && cv !== 'CONFLICT' && lab !== cv && (x0.clinvar.stars || 0) >= 1) {
+      const st = '★'.repeat(x0.clinvar.stars);
+      const vb = c.q2Analysis?.verdictBanner;
+      if (vb) {
+        vb.pl = `${vb.pl || ''} ${DOC} laboratorium — ${TIER_PL[lab]}; ClinVar — ${x0.clinvar.classification} (${st}). Zalecana ponowna ocena wariantu z laboratorium przed decyzjami klinicznymi i badaniami krewnych.`.trim();
+        vb.en = `${vb.en || ''} Classification discrepancy: laboratory — ${TIER_EN[lab]}; ClinVar — ${x0.clinvar.classification} (${st}). Ask the laboratory to re-assess the variant before clinical decisions and family testing.`.trim();
+      }
+      pr.summary.pl = `${pr.summary.pl} ${PAT} tę zmianę jako ${TIER_PL[lab].split(' (')[0]}, a w międzynarodowej bazie danych ClinVar jest ona opisana jako ${TIER_PL[cv].split(' (')[0]}. Lekarz genetyk wyjaśni tę różnicę, w razie potrzeby razem z laboratorium.`;
+      pr.summary.en = `${pr.summary.en || ''} Note: the laboratory classified this change as ${TIER_EN[lab].split(' (')[0]}, while the international ClinVar database lists it as ${TIER_EN[cv].split(' (')[0]}. A clinical geneticist will explain the difference, together with the laboratory if needed.`;
+      c.classificationDiscordance = { lab, clinvar: cv, stars: x0.clinvar.stars };
+    } else delete c.classificationDiscordance;
+  }
   const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyk|penetracja|dziedzicz/i.test(`${x.tag?.pl || ''} ${x.title?.pl || ''}`));
   if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counselEn || counsel] };
   for (const m of c.pedigreeMembers || []) {
@@ -1153,6 +1236,8 @@ function rewriteForScenario(c, live, opts = {}) {
       /^Jeśli zmiana jest konstytucyjna/.test(t)
         ? sc === 'INVALID'
           ? 'Badania u krewnych wstrzymane do czasu potwierdzenia poprawnego zapisu wariantu.'
+          : sc === 'VUS'
+            ? `Badanie krewnych w kierunku ${what} tylko jako badanie segregacji u krewnych z objawami (sekwencjonowanie Sangera); bez badań predykcyjnych.`
           : live.kind === 'cnv'
             ? 'Badanie krewnych w kierunku tej CNV: MLPA, qPCR, FISH lub mikromacierz.'
             : `Badanie krewnych w kierunku ${what}: sekwencjonowanie Sangera tej konkretnej zmiany.`

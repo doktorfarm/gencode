@@ -155,6 +155,21 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     assert.match(c.variant.genomic_grch38, /^chr22:18900000–21500000 \(GRCh37\)$/);
     assert.equal(proband(c).phenotype, 'affected');
   });
+  test('CNV_AD: geny chorób AR w delecji (ClinGen HI 30) → zdanie o odsłonięciu choroby recesywnej', () => {
+    const c = applyLiveData(offline('Heterozygotyczna delecja arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1, tetralogia Fallota.'), {
+      kind: 'cnv', checkedAt: '2026-12-01 10:00', assembly: 'GRCh37', cnv: { chr: '22', start: 18900000, end: 21500000, isDup: false, sizeKb: 2600 },
+      genes: { GRCh37: ['TBX1', 'GP1BB'], GRCh38: ['TBX1'] }, clinvar: { count: 0, rows: [] },
+      clingen: { genes: { GP1BB: { dosage: { hi: 30, ts: 0 } } }, regions: [{ id: 'ISCA-37446', name: '22q11.2 recurrent (DGS/VCFS) region (proximal, A-D) (includes TBX1)', hi: 3, ts: 1, overlap: 95 }] }
+    });
+    assert.match(riskCardText(c) + JSON.stringify(c.q2Analysis.cards), /odsłonić chorobę recesywną[^"]*GP1BB/);
+  });
+  test('labLines (recenzja): wskazanie, materiał, metoda, klasyfikacja — bez innych linii', async () => {
+    const { labLines } = await import(`${ROOT}/js/review.js`);
+    const r = labLines('WYNIK\nWskazanie: dziecko 2 lata, tetralogia Fallota.\nMateriał: krew obwodowa. Metoda: mikromacierz SNP.\nWynik: arr 22q11.21x1\nKlasyfikacja: zmiana patogenna.\nUwagi: brak');
+    assert.deepEqual(Object.keys(r).sort(), ['classification', 'indication', 'material', 'method']);
+    assert.equal(r.material, 'Materiał: krew obwodowa.');
+    assert.equal(labLines('Wynik: c.1A>G'), null);
+  });
   test('INVALID: błędny zapis HGVS (VariantValidator) → interpretacja i badania rodziny wstrzymane', () => {
     const live = small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]), hgvsCheck: { status: 'invalid', reason: 'reference mismatch' } });
     const c = applyLiveData(offline('Gen BRCA1 c.68_69del, heterozygota.'), live);
@@ -349,5 +364,50 @@ describe('uwagi recenzentów (PTEN): dziedziczenie, rodzice, probant, rodzeństw
     assert.doesNotMatch(r.patientReport.hereditaryExplanation.pl, /rodzice\) ma 50%/);
     assert.match(r.patientReport.hereditaryExplanation.pl, /dominujące/);
     assert.ok(r.pedigreeMembers.some((m) => m.role === 'children'));
+  });
+});
+
+describe('VUS, rozbieżność z ClinVar, osoba zdrowa', () => {
+  const MYH7 = [['192600', 'Cardiomyopathy, familial hypertrophic, 1', 'Autosomal dominant']];
+  const vusText = 'Wskazanie: kardiomiopatia przerostowa u osoby badanej. Gen MYH7 c.2389G>A p.(Ala797Thr), heterozygota.\nKlasyfikacja (ACMG): wariant o niepewnym znaczeniu klinicznym (VUS, klasa 3).';
+  test('klasa wg tekstu: VUS / P / B / sprzeczne', () => {
+    const { classTier } = L;
+    assert.equal(classTier('wariant o niepewnym znaczeniu klinicznym (VUS, klasa 3)'), 'VUS');
+    assert.equal(classTier('wariant prawdopodobnie chorobotwórczy (klasa 4)'), 'P');
+    assert.equal(classTier('Likely benign'), 'B');
+    assert.equal(classTier('Conflicting classifications of pathogenicity'), 'CONFLICT');
+    assert.equal(classTier('Niesklasyfikowany — analiza offline'), '');
+  });
+  test('VUS (AD): scenariusz VUS, bez 50% dla krewnych, bez badań predykcyjnych dzieci', () => {
+    const c = applyLiveData(offline(vusText), small('MYH7', 'c.2389G>A', '14', null, { omim: omim('MYH7', MYH7) }));
+    assert.equal(c.scenario, 'VUS');
+    const kids = c.pedigreeMembers.find((m) => m.role === 'children');
+    assert.match(kids.riskByScenario.pending.risk, /Nie dotyczy/);
+    assert.match(kids.testMethod.pl, /Bez badań predykcyjnych/);
+    assert.doesNotMatch(c.patientReport.hereditaryExplanation.pl, /każde dziecko osoby ze zmianą ma 1 na 2/);
+    assert.equal(c.dashboardTelemetry.cond2.val, '—');
+  });
+  test('laboratorium VUS, ClinVar P/LP ★★ → rozbieżność w wniosku i w tekście dla pacjenta (bez duplikatu przy ponownym sprawdzeniu)', () => {
+    const live = () => {
+      const l = small('MYH7', 'c.2389G>A', '14', ['Myosin storage myopathy'], { omim: omim('MYH7', MYH7) });
+      l.clinvar.classification = 'Pathogenic/Likely pathogenic';
+      return l;
+    };
+    const c = applyLiveData(offline(vusText), live());
+    assert.match(c.q2Analysis.verdictBanner.pl, /Rozbieżność klasyfikacji: laboratorium — o niepewnym znaczeniu \(VUS\); ClinVar — Pathogenic\/Likely pathogenic \(★★\)/);
+    assert.match(c.patientReport.summary.pl, /ClinVar jest ona opisana jako patogenny/);
+    applyLiveData(c, live());
+    assert.equal((c.q2Analysis.verdictBanner.pl.match(/Rozbieżność klasyfikacji/g) || []).length, 1);
+    assert.equal((c.patientReport.summary.pl.match(/Uwaga: laboratorium oceniło/g) || []).length, 1);
+  });
+  test('ta sama klasa w laboratorium i ClinVar → brak noty o rozbieżności', () => {
+    const c = applyLiveData(offline('Gen PTEN c.955_958del, heterozygota. Klasyfikacja: wariant patogenny (klasa 5).'), small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
+    assert.doesNotMatch(c.q2Analysis?.verdictBanner?.pl || '', /Rozbieżność/);
+    assert.equal(c.classificationDiscordance, undefined);
+  });
+  test('nosiciel „zdrowy, bez objawów” z mukowiscydozą u kuzyna → probant bez objawów (nie „unknown”)', () => {
+    const c = applyLiveData(offline('Badanie nosicielstwa; osoba badana zdrowa, bez objawów; w rodzinie partnera mukowiscydoza u kuzyna. CFTR c.1521_1523del, heterozygota.'), small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', [['219700', 'Cystic fibrosis', 'Autosomal recessive']]) }));
+    assert.equal(c.scenario, 'AR_CARRIER');
+    assert.equal(proband(c).phenotype, 'unaffected');
   });
 });

@@ -1,13 +1,29 @@
 /**
  * GenCode® — independent review of the report by Claude Opus 5.5 (through the GenCode worker, key stays server-side).
- * Sends ONLY: database facts + the texts of the report (no raw lab text, no file, no personal data fields).
+ * Sends ONLY: database facts + the texts of the report + four kinds of lines from the anonymised lab text (indication,
+ * material, method, classification — so the reviewer does not take the referral's clinical picture for an AI invention).
+ * No file, no personal data fields; the lines go through the personal-data removal again.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022129';
-import { proxyState } from './live-lookup.js?v=202612022129';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022142';
+import { proxyState } from './live-lookup.js?v=202612022142';
+import { redactPersonalData } from './file-intake.js?v=202612022142';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
+
+const LAB_LINES = { indication: /^\s*(?:wskazani\p{L}*|objawy|wywiad|rozpoznanie kliniczne|indication)(?=[\s:.(]|$)/iu, material: /^\s*(?:materiał|material|próbka)(?=[\s:.(]|$)/iu, method: /^\s*(?:metod\p{L}*|method)(?=[\s:.(]|$)/iu, classification: /^\s*(?:klasyfikacja|classification)(?=[\s:.(]|$)/iu };
+/** Lines of the laboratory report that state the indication, material, method and class (null when none). */
+export function labLines(text) {
+  const out = {};
+  for (const line of String(text || '').split(/\n+/)) {
+    // a line may carry two labels ("Materiał: krew. Metoda: NGS") — split at sentence ends
+    for (const part of line.split(/(?<=\.)\s+(?=\p{Lu})/u)) {
+      for (const [k, re] of Object.entries(LAB_LINES)) if (!out[k] && re.test(part)) out[k] = cut(redactPersonalData(part.trim()).text, 300);
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 /** Which facts the reviewer may rely on — all of them come from the live database check. */
 function buildFacts(c) {
@@ -42,6 +58,8 @@ function buildFacts(c) {
     omim: (sci.omim || []).map((r) => ({ gene: r.gene, geneMim: r.geneMim, diseases: (r.phenotypes || []).map((p) => ({ mim: p.mim, name: p.name, inheritance: p.inheritanceEn || p.inheritancePl || 'brak danych' })) })),
     inheritanceDecidedByApp: { text: pl(c.inheritanceMode), source: c.inheritanceSource || null },
     zygosityFromReport: v.germlineLikelihood || null,
+    // what the (already anonymised) laboratory report itself says: indication / clinical picture, material, method, class
+    fromLaboratoryReport: labLines(c.rawText?.pl),
     variantPhase: c.compoundHet || null,
     caveats: cut(pl(c.integrityAndProvenance?.uncertaintyNote), 1500)
   };
