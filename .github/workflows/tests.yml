@@ -16,3 +16,5 @@ jobs:
         run: for f in js/*.js worker/*.js; do node --check "$f"; done
       - name: Tests
         run: node --test tests/*.test.mjs
+      - name: One release version (?v=)
+        run: node tools/release.mjs --check
