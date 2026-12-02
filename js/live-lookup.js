@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612021959';
-import { toEn } from './report-en.js?v=202612021959';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022013';
+import { toEn } from './report-en.js?v=202612022013';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -220,6 +220,60 @@ const clinvarRecord = (x) => {
   };
 };
 
+/** ClinVar canonical SPDI "NC_000001.11:8358216:DEL:INS" (0-based) → VCF-like "1-8358217-DEL-INS" (GRCh38). */
+function spdiToVcf(spdi) {
+  const m = /^NC_0000(\d\d)\.\d+:(\d+):([ACGTN]*):([ACGTN]*)$/.exec(spdi || '');
+  if (!m) return null;
+  const chr = { 23: 'X', 24: 'Y' }[+m[1]] || String(+m[1]);
+  if (!m[3] || !m[4]) return null; // pure insertion/deletion without context: not comparable this way
+  return `${chr}-${+m[2] + 1}-${m[3]}-${m[4]}`;
+}
+
+/**
+ * A plain deletion/insertion SPDI (empty INS or DEL, already left-justified by ClinVar) against our left-normalised VCF:
+ * true / false; null when the SPDI has context on both sides (then it is normalised with the sequence instead).
+ */
+function spdiPlainMatch(spdi, vcf) {
+  const s = /^NC_0000(\d\d)\.\d+:(\d+):([ACGTN]*):([ACGTN]*)$/.exec(spdi || '');
+  const v = /^(\w+)-(\d+)-([ACGTN]+)-([ACGTN]+)$/.exec(vcf || '');
+  if (!s || !v) return false;
+  if (s[3] && s[4]) return null;
+  const chr = { 23: 'X', 24: 'Y' }[+s[1]] || String(+s[1]);
+  if (chr !== v[1] || +s[2] !== +v[2]) return false;
+  return s[4] === '' ? v[4].length === 1 && v[3].slice(1) === s[3] : v[3].length === 1 && v[4].slice(1) === s[4];
+}
+
+/** Deletion / duplication / insertion described by a left-normalised VCF string: chr, deleted range and length. */
+function indelSpan(vcf) {
+  const m = /^(\w+)-(\d+)-([ACGTN]+)-([ACGTN]+)$/.exec(vcf || '');
+  if (!m) return null;
+  const [, chr, p, ref, alt] = m;
+  if (ref.length === alt.length) return null;
+  const pos = +p;
+  if (ref.length > alt.length) return { chr, kind: 'del', start: pos + alt.length, end: pos + ref.length - 1, len: ref.length - alt.length, seq: ref.slice(alt.length) };
+  return { chr, kind: 'ins', start: pos, end: pos + 1, len: alt.length - ref.length, seq: alt.slice(ref.length) };
+}
+/**
+ * Same indel in a ClinVar record: same chromosome, same type, same length, and positions within the stretch where the
+ * change can slide (a repeat of the deleted/inserted sequence). ClinVar's own GRCh38 location is used.
+ */
+function sameIndel(x, span) {
+  const loc = (x.variation_set?.[0]?.variation_loc || []).find((l) => l.assembly_name === 'GRCh38');
+  if (!loc || String(loc.chr) !== String(span.chr)) return false;
+  const vt = String(x.variation_set?.[0]?.variant_type || x.obj_type || '').toLowerCase();
+  const title = String(x.title || '');
+  const isDel = /deletion/.test(vt) || /del(?![a-z])/i.test(title) || /\[\d+\]/.test(title);
+  const isDup = /duplication|insertion/.test(vt) || /dup|ins/i.test(title);
+  if (span.kind === 'del' && !isDel) return false;
+  if (span.kind === 'ins' && !isDup) return false;
+  const start = +loc.start, stop = +loc.stop;
+  // repeat notation c.NNN(SEQ)[k]: ClinVar's location is the deleted unit — length must match the unit
+  const rep = /c\.\d+([ACGT]+)\[(\d+)\]/i.exec(title);
+  const lenCv = span.kind === 'del' ? (rep ? rep[1].length : stop - start + 1) : (rep ? rep[1].length : span.len);
+  if (lenCv !== span.len) return false;
+  return Math.abs(start - span.start) <= Math.max(span.len * 3, 10);
+}
+
 /* ---------------- VCF left-normalisation (VEP shifts indels 3', gnomAD/ClinVar store them 5') ---------------- */
 async function leftNormalize(vcf) {
   const m = /^(\w+)-(\d+)-([ACGTN]+)-([ACGTN]+)$/.exec(vcf || '');
@@ -405,9 +459,32 @@ async function lookupSmallVariant(t, progress, geneOverride) {
     const ids = new Set((out.vep?.vcvs || []).map((a) => String(+a.replace(/^VCV/, ''))).slice(0, 25));
     const gene0 = out.vep?.gene || gene;
     if (gene0) for (const id of (await clinvarSearch(`${gene0}[gene] AND "${cForms[0]}"`, 20)).ids) ids.add(id);
-    const recs = (await clinvarSummaries([...ids].slice(0, 45))).map(clinvarRecord);
+    // indels: also the records lying at the same genomic place (ClinVar may write the same change differently —
+    // another transcript, a 3' shift inside a repeat, or repeat notation such as c.4307TCCACC[1])
+    let span = null;
+    if (out.vep?.vcf && out.vep.assembly === 'GRCh38') {
+      try { out.vep.vcf = await leftNormalize(out.vep.vcf); } catch (e) { /* keep VEP's representation */ }
+      span = indelSpan(out.vep.vcf);
+      if (span) for (const id of (await clinvarSearch(`${span.chr}[chr] AND ${span.start - span.len - 2}:${span.end + span.len + 2}[chrpos38]`, 40)).ids) ids.add(id);
+    }
+    const raw = await clinvarSummaries([...ids].slice(0, 60));
+    const recs = raw.map(clinvarRecord);
     const isExact = (title = '') => cForms.some((cf) => title.includes(`):${cf} `) || title.endsWith(`):${cf}`));
     out.clinvar = recs.find((r) => isExact(r.title)) || null;
+    if (!out.clinvar && span) {
+      // nearby records of the same type/length, then an exact check: both changes normalised the same way must be equal
+      for (let i = 0; i < raw.length && !out.clinvar; i++) {
+        if (!sameIndel(raw[i], span)) continue;
+        const spdi = raw[i].variation_set?.[0]?.canonical_spdi;
+        let same = spdiPlainMatch(spdi, out.vep.vcf);
+        if (same === null) {
+          const vcfCv = spdiToVcf(spdi);
+          if (!vcfCv) continue;
+          try { same = (await leftNormalize(vcfCv)) === out.vep.vcf; } catch (e) { same = false; }
+        }
+        if (same) out.clinvar = { ...recs[i], matchedBy: 'position', clinvarNotation: recs[i].title };
+      }
+    }
     out.clinvarCandidates = recs.length;
   } catch (e) {
     out.clinvarError = String(e.message || e);

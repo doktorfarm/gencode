@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612021959';
-import { escapeHtml } from './sanitize.js?v=202612021959';
-import { toEnWhole as toEn } from './report-en.js?v=202612021959';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612021959';
-import { requestReview, reviewAvailable } from './review.js?v=202612021959';
+import { CASES_DATA } from '../data/cases.js?v=202612022013';
+import { escapeHtml } from './sanitize.js?v=202612022013';
+import { toEnWhole as toEn } from './report-en.js?v=202612022013';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022013';
+import { requestReview, reviewAvailable } from './review.js?v=202612022013';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -67,12 +67,16 @@ export function renderEvidenceSummary(app) {
   const cvUrl = /^https:\/\/www\.ncbi\.nlm\.nih\.gov\/clinvar\/variation\/\d+\/$/.test(cv.url || '') ? cv.url : '';
   const cvId = cv.variationId && cv.variationId !== '—' ? (cvUrl ? `<a href="${cvUrl}" target="_blank" rel="noopener">${esc(cv.variationId)}</a>` : esc(cv.variationId)) : '';
   const stars = (String(cv.stars || '').match(/★+/) || [''])[0];
+  // matched by genomic position (ClinVar writes the same change differently): say so and show ClinVar's notation
+  const byPos = live.clinvar?.matchedBy === 'position'
+    ? `<div class="gc-ev-muted">${pl ? 'dopasowano po pozycji genomowej (GRCh38) — w ClinVar zapisany jako' : 'matched by genomic position (GRCh38) — ClinVar notation'}: ${esc(String(live.clinvar.clinvarNotation || '').replace(/^[^(]*\(([^)]+)\):/, '$1:'))}</div>`
+    : '';
   // CNV: overlapping ClinVar entries are other people's results — distribution, no bold class, no stars
   if (checked && live.kind === 'cnv') {
     const [main, note] = String(app.lang === 'en' ? toEn(cv.significance || '—') : cv.significance || '—').split(' — ');
     row('ClinVar', `${esc(main)}${note ? `<div class="gc-ev-muted">${esc(note)}</div>` : ''}`, 'db');
   } else
-  row('ClinVar', checked ? `<b>${esc(String(cv.significance || '—').split(' — ')[0])}</b> ${stars ? `<span class="gc-ev-stars">${stars}</span>` : ''} ${cvId}` : `<span class="gc-ev-muted">${esc(cv.significance || (pl ? 'nie sprawdzono' : 'not checked'))}</span>`, checked && cvId ? 'db' : checked ? 'db' : 'none');
+  row('ClinVar', checked ? `<b>${esc(String(cv.significance || '—').split(' — ')[0])}</b> ${stars ? `<span class="gc-ev-stars">${stars}</span>` : ''} ${cvId}${byPos}` : `<span class="gc-ev-muted">${esc(cv.significance || (pl ? 'nie sprawdzono' : 'not checked'))}</span>`, checked && cvId ? 'db' : checked ? 'db' : 'none');
 
   // further variants (each checked on its own)
   const vs = Array.isArray(sci.variants) ? sci.variants : [];

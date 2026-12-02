@@ -9,21 +9,21 @@
  * - Clearly separates Observed Findings vs. Inferred Interpretations, Pathogenicity vs. Diagnosis, and Uncertainty
  */
 
-import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612021959';
-import { renderPedigreeSVG } from './pedigree.js?v=202612021959';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612021959';
+import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612022013';
+import { renderPedigreeSVG } from './pedigree.js?v=202612022013';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022013';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=202612021959';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612021959';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612021959';
-import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612021959';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=202612021959';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612021959';
-import { requestReview, reviewAvailable } from './review.js?v=202612021959';
-import { redactImage } from './image-redact.js?v=202612021959';
-import { UI_TRANSLATIONS } from './ui-text.js?v=202612021959';
-import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612021959';
-import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612021959';
+import { installRoles } from './roles.js?v=202612022013';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612022013';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612022013';
+import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612022013';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=202612022013';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612022013';
+import { requestReview, reviewAvailable } from './review.js?v=202612022013';
+import { redactImage } from './image-redact.js?v=202612022013';
+import { UI_TRANSLATIONS } from './ui-text.js?v=202612022013';
+import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612022013';
+import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612022013';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 const SESSION_STORAGE_KEY = 'gencode_session_v1';

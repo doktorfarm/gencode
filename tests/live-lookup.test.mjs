@@ -304,3 +304,18 @@ describe('kody w karcie pacjenta od AI', () => {
     assert.match(t.en, /ORPHA: to be verified by the physician/);
   });
 });
+
+const P = await loadPrivate('live-lookup.js', ['indelSpan', 'sameIndel', 'spdiToVcf', 'spdiPlainMatch']);
+describe('ClinVar: ten sam wariant w innym zapisie (dopasowanie po pozycji genomowej)', () => {
+  // RERE c.4313_4318del — ClinVar: NM_001042681.2(RERE):c.4307TCCACC[1], VCV002580782 (dane z ClinVar, 2026-12)
+  const rec = { title: 'NM_001042681.2(RERE):c.4307TCCACC[1] (p.1436LH[1])', variation_set: [{ variant_type: 'Microsatellite', canonical_spdi: 'NC_000001.11:8358216:GGTGGAGGTGGAGGTGG:GGTGGAGGTGG', variation_loc: [{ assembly_name: 'GRCh38', chr: '1', start: '8358217', stop: '8358222' }] }] };
+  const span = P.indelSpan('1-8358216-TGGTGGA-T');
+  test('zakres delecji z VCF', () => assert.deepEqual({ ...span, seq: undefined }, { chr: '1', kind: 'del', start: 8358217, end: 8358222, len: 6, seq: undefined }));
+  test('rekord w notacji powtórzeń przechodzi wstępny filtr (typ, długość, miejsce)', () => assert.equal(P.sameIndel(rec, span), true));
+  test('SPDI z kontekstem → VCF do normalizacji', () => assert.equal(P.spdiToVcf(rec.variation_set[0].canonical_spdi), '1-8358217-GGTGGAGGTGGAGGTGG-GGTGGAGGTGG'));
+  test('inna długość delecji w tym samym miejscu nie przechodzi', () => assert.equal(P.sameIndel({ ...rec, title: 'NM_001042681.2(RERE):c.4307_4309del', variation_set: [{ ...rec.variation_set[0], variant_type: 'Deletion', variation_loc: [{ assembly_name: 'GRCh38', chr: '1', start: '8358217', stop: '8358219' }] }] }, span), false));
+  test('prosta delecja SPDI bez kontekstu porównywana wprost', () => {
+    assert.equal(P.spdiPlainMatch('NC_000017.11:43057062:G:', '17-43057070-AG-A'), false); // inne miejsce
+    assert.equal(P.spdiPlainMatch('NC_000017.11:43057062:G:', '17-43057062-TG-T'), true);
+  });
+});
