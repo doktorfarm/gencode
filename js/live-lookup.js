@@ -716,8 +716,11 @@ const fmtAf = (af) => (af === 0 ? '0' : af < 0.0001 ? af.toExponential(2) : af.t
 const both = (pl, en = pl) => ({ pl, en });
 /** Notes written by an earlier database check (re-checking replaces them instead of adding a second copy). */
 const dropOldDbNotes = (t) => String(t || '')
-  .replace(/Opis nie podaje genomu referencyjnego\.[^]*?obejmuje: [^.]*\.\s*/g, '')
-  .replace(/The report does not state the reference genome\.[^]*?covers: [^.]*\.\s*/g, '')
+  // a sentence ends at ". " or at the end — gene names may contain dots (RP11-125O5.2)
+  .replace(/Opis nie podaje genomu referencyjnego\.[^]*?obejmuje: .*?\.(?=\s|$)\s*/g, '')
+  .replace(/The report does not state the reference genome\.[^]*?covers: .*?\.(?=\s|$)\s*/g, '')
+  // leftovers of the earlier, wrongly cut copies (" 2, SLCO1B1.")
+  .replace(/(?:^|\s)\d+, (?:[A-Z][A-Z0-9.-]*(?:, )?)+\.(?=\s|$)/g, '')
   .trim();
 /** Polish number agreement: 1 nakładająca się, 2–4 nakładające się, 5+ nakładających się */
 const plOverlap = (n) => (n === 1 ? 'nakładająca się' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'nakładające się' : 'nakładających się');
