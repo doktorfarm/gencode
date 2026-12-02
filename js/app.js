@@ -9,23 +9,25 @@
  * - Clearly separates Observed Findings vs. Inferred Interpretations, Pathogenicity vs. Diagnosis, and Uncertainty
  */
 
-import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612022013';
-import { renderPedigreeSVG } from './pedigree.js?v=202612022013';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022013';
+import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612022019';
+import { renderPedigreeSVG } from './pedigree.js?v=202612022019';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022019';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=202612022013';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612022013';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612022013';
-import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612022013';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=202612022013';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612022013';
-import { requestReview, reviewAvailable } from './review.js?v=202612022013';
-import { redactImage } from './image-redact.js?v=202612022013';
-import { UI_TRANSLATIONS } from './ui-text.js?v=202612022013';
-import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612022013';
-import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612022013';
+import { installRoles } from './roles.js?v=202612022019';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612022019';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612022019';
+import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612022019';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=202612022019';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612022019';
+import { requestReview, reviewAvailable } from './review.js?v=202612022019';
+import { redactImage } from './image-redact.js?v=202612022019';
+import { UI_TRANSLATIONS } from './ui-text.js?v=202612022019';
+import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612022019';
+import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612022019';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
+// release tag of this app build (the ?v= of app.js) — written into each case's "metryczka"
+const APP_VERSION = (() => { try { return new URL(import.meta.url).searchParams.get('v') || 'dev'; } catch (e) { return 'dev'; } })();
 const SESSION_STORAGE_KEY = 'gencode_session_v1';
 const ACTIVE_CASE_STORAGE_KEY = 'gencode_active_case_v1';
 
@@ -558,6 +560,7 @@ class ClinicalGeneticsWorkspace {
     const code = input.value.trim();
     if (!code) { status.textContent = dict.ai_code_hint; status.classList.remove('is-warn'); return; }
     const info = await aiRemaining(code);
+    if (info?.model) this._aiModel = info.model;
     if (!info) { status.textContent = dict.ai_code_hint; return; }
     if (info.error === 'bad_code') { status.textContent = dict.ai_err_bad_code; status.classList.add('is-warn'); return; }
     status.classList.toggle('is-warn', info.remaining <= 0);
@@ -654,6 +657,17 @@ class ClinicalGeneticsWorkspace {
       // keep the result text with the case (the live database check reads coordinates / c. notation from it);
       // for a photo sent to the AI this is the locally OCR-ed, already redacted text
       analyzedCase.analysisSource = accessCode && !aiFallback ? 'ai' : 'offline';
+      // report "metryczka": who wrote what, with which version — makes "once right, once wrong" traceable
+      analyzedCase.meta = {
+        appVersion: APP_VERSION,
+        createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        path: aiFallback ? 'ai-fallback' : accessCode ? 'ai' : 'offline',
+        aiFallback: aiFallback || null,
+        aiModel: accessCode && !aiFallback ? this._aiModel || null : null,
+        aiTruncated: !!analyzedCase.aiTruncated,
+        aiIncomplete: Array.isArray(analyzedCase.aiIncomplete) ? analyzedCase.aiIncomplete : [],
+        input: this.pendingOcrText && !rawText ? 'photo-ocr' : rawText ? 'text' : 'image'
+      };
       if (aiFallback) {
         analyzedCase.aiFallback = aiFallback;
         const ip = (analyzedCase.integrityAndProvenance ||= {});
@@ -845,6 +859,7 @@ class ClinicalGeneticsWorkspace {
     if (caseObj.review && !caseObj.review.error) caseObj.review.stale = true;
     const live = await liveLookup(caseObj, say);
     applyLiveData(caseObj, live);
+    caseObj.meta = { ...(caseObj.meta || {}), dbCheckVersion: APP_VERSION };
     return live;
   }
 

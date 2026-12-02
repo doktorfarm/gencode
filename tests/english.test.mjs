@@ -454,3 +454,22 @@ describe('worker /translate — walidacja wejścia (statycznie, worker nie jest 
     assert.ok(Object.values(texts).every((v) => v.length <= perValue), 'wartość > 4000 znaków zostanie ucięta przez worker');
   });
 });
+
+describe('metryczka raportu', async () => {
+  const { provenanceHtml } = await import(`${ROOT}/js/evidence-card.js`);
+  test('przypadek AI z dopasowaniem ClinVar po pozycji i bez tłumaczenia', () => {
+    const c = { analysisSource: 'ai', meta: { appVersion: '202612022100', createdAt: '2026-12-02 21:00', path: 'ai', aiModel: 'gemini-3.5-flash', aiTruncated: false, aiIncomplete: ['pedigreeMembers'], input: 'text' },
+      live: { kind: 'small', checkedAt: '2026-12-02 21:01', vep: {}, hgvsCheck: { status: 'valid' }, clinvar: { accession: 'VCV002580782', matchedBy: 'position' }, gnomad: { found: false }, omim: [{}], clingen: { created: '2026-12-01' } } };
+    const h = provenanceHtml(c, true);
+    assert.match(h, /202612022100/);
+    assert.match(h, /AI \(gemini-3\.5-flash\)/);
+    assert.match(h, /pełna/);
+    assert.doesNotMatch(h, /uzupełnione regułami/, 'sam rodowód nie jest „uzupełnieniem”');
+    assert.match(h, /VCV002580782 — dopasowanie po pozycji genomowej/);
+    assert.match(h, /nieprzetłumaczony tekst AI/);
+  });
+  test('plan awaryjny i stary przypadek bez metryczki', () => {
+    assert.match(provenanceHtml({ analysisSource: 'offline', meta: { path: 'ai-fallback', aiFallback: 'truncated' } }, true), /AI nie odpowiedziało poprawnie.*ucięta odpowiedź/);
+    assert.match(provenanceHtml({ analysisSource: 'offline' }, false), /unknown \(case made before this record\)/);
+  });
+});

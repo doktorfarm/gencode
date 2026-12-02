@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612022013';
-import { escapeHtml } from './sanitize.js?v=202612022013';
-import { toEnWhole as toEn } from './report-en.js?v=202612022013';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022013';
-import { requestReview, reviewAvailable } from './review.js?v=202612022013';
+import { CASES_DATA } from '../data/cases.js?v=202612022019';
+import { escapeHtml } from './sanitize.js?v=202612022019';
+import { toEnWhole as toEn } from './report-en.js?v=202612022019';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022019';
+import { requestReview, reviewAvailable } from './review.js?v=202612022019';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -207,7 +207,8 @@ export function renderEvidenceSummary(app) {
       ${CASES_DATA[c.id] || app.role !== 'clinician' ? '' : `<button type="button" class="btn-outline-pill" data-ev="share">🔗 ${pl ? 'Udostępnij pacjentowi' : 'Share with patient'}</button>`}
       <button type="button" class="btn-outline-pill" data-ev="print">🖨️ ${pl ? 'Drukuj / PDF' : 'Print / PDF'}</button>
       ${CASES_DATA[c.id] ? '' : `<button type="button" class="btn-outline-pill" data-ev="recheck">🔄 ${pl ? 'Sprawdź w bazach' : 'Check databases'}</button>`}
-    </div>`;
+    </div>
+    ${CASES_DATA[c.id] ? '' : provenanceHtml(c, pl)}`;
   box.hidden = false;
   box.querySelector('[data-ev="details"]')?.addEventListener('click', () => {
     app.setLevel3Expanded(true);
@@ -226,6 +227,7 @@ export function renderEvidenceSummary(app) {
     btn.textContent = pl ? 'Tłumaczenie… (do 1–2 min)' : 'Translating… (up to 1–2 min)';
     try {
       await translateCaseToEnglish(c, code);
+      c.meta = { ...(c.meta || {}), translatedAt: new Date().toISOString().slice(0, 16).replace('T', ' ') };
       if (app.onCaseAnalyzed && !CASES_DATA[c.id]) app.onCaseAnalyzed(c); // save + re-render
       else app.renderActiveCase();
       // show the result at once: switch the report to English (PL / EN switch in the top bar goes back)
@@ -248,4 +250,77 @@ export function renderEvidenceSummary(app) {
     if (app.onCaseAnalyzed && !CASES_DATA[c.id]) app.onCaseAnalyzed(c); // save + re-render
     else app.renderEvidenceSummary();
   });
+}
+
+/**
+ * „Metryczka raportu”: which app version made the report, who wrote each part (AI / app rules / fallback),
+ * what was filled in, which databases answered and when, translation and review. Built from c.meta and c.live.
+ */
+export function provenanceHtml(c, pl) {
+  const e = escapeHtml;
+  const m = c.meta || {};
+  const live = c.live || {};
+  const yes = pl ? 'tak' : 'yes';
+  const no = pl ? 'nie' : 'no';
+  const ok = (v) => `<span class="gc-meta-ok">✓</span> ${v}`;
+  const bad = (v) => `<span class="gc-meta-bad">✗</span> ${v}`;
+  const na = (v) => `<span class="gc-meta-na">–</span> ${v}`;
+  const GAP = { q2Analysis: pl ? 'uzasadnienie (Poziom 2)' : 'reasoning (Level 2)', pedigreeMembers: pl ? 'rodowód' : 'pedigree', patientReport: pl ? 'tekst dla pacjenta' : 'patient text' };
+  const FALLBACK = { upstream: pl ? 'błąd silnika AI' : 'AI engine error', bad_output: pl ? 'nieczytelna odpowiedź' : 'unreadable answer', truncated: pl ? 'ucięta odpowiedź' : 'cut-off answer', empty_output: pl ? 'pusta odpowiedź' : 'empty answer', busy: pl ? 'model przeciążony' : 'model overloaded', network: pl ? 'brak połączenia' : 'no connection', limit: pl ? 'limit dzienny' : 'daily limit', timeout: pl ? 'przekroczony czas' : 'timeout', blocked: pl ? 'odpowiedź zablokowana' : 'answer blocked' };
+  const rows = [];
+  const add = (k, v) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+
+  // origin
+  add(pl ? 'Wersja aplikacji' : 'App version', m.appVersion ? `${e(m.appVersion)}${m.dbCheckVersion && m.dbCheckVersion !== m.appVersion ? ` · ${pl ? 'bazy sprawdzone wersją' : 'databases checked with'} ${e(m.dbCheckVersion)}` : ''}` : (pl ? 'nieznana (przypadek sprzed metryczki)' : 'unknown (case made before this record)'));
+  if (m.createdAt) add(pl ? 'Utworzono' : 'Created', e(m.createdAt));
+  const src = c.analysisSource === 'ai'
+    ? `${pl ? 'AI' : 'AI'}${m.aiModel ? ` (${e(m.aiModel)})` : ''}`
+    : m.path === 'ai-fallback'
+      ? `${pl ? 'reguły aplikacji — AI nie odpowiedziało poprawnie' : 'app rules — the AI did not answer correctly'} (${e(FALLBACK[m.aiFallback] || m.aiFallback || '?')})`
+      : (pl ? 'reguły aplikacji (analiza lokalna, bez AI)' : 'app rules (local analysis, no AI)');
+  add(pl ? 'Tekst raportu' : 'Report text', src);
+  if (c.analysisSource === 'ai') {
+    const gaps = (m.aiIncomplete || c.aiIncomplete || []).filter((g) => g !== 'pedigreeMembers');
+    add(pl ? 'Odpowiedź AI' : 'AI answer', [
+      m.aiTruncated ? bad(pl ? 'ucięta (limit długości)' : 'cut off (length limit)') : ok(pl ? 'pełna' : 'complete'),
+      gaps.length ? `${pl ? 'uzupełnione regułami' : 'filled by rules'}: ${gaps.map((g) => GAP[g] || g).join(', ')}` : ''
+    ].filter(Boolean).join(' · '));
+  }
+  add(pl ? 'Rodowód i plan rodziny' : 'Pedigree & family plan', pl ? 'reguły aplikacji + dane z baz' : 'app rules + database data');
+  if (m.input) add(pl ? 'Wejście' : 'Input', { text: pl ? 'tekst (wklejony lub z PDF)' : 'text (pasted or from PDF)', 'photo-ocr': pl ? 'zdjęcie → tekst (OCR w przeglądarce)' : 'photo → text (OCR in the browser)', image: pl ? 'zdjęcie' : 'photo' }[m.input] || e(m.input));
+
+  // databases
+  if (live.checkedAt) {
+    const db = [];
+    if (live.kind === 'small') {
+      db.push(live.vep ? ok('Ensembl VEP') : bad(`Ensembl VEP${live.vepError ? ` (${e(String(live.vepError).slice(0, 60))})` : ''}`));
+      const hc = live.hgvsCheck?.status;
+      const partial = live.hgvsCheck?.partial;
+      db.push(hc === 'invalid' ? bad(pl ? 'zapis wariantu: błędny' : 'variant notation: invalid')
+        : (hc === 'valid' || hc === 'corrected') && !partial ? ok(`VariantValidator${hc === 'corrected' ? (pl ? ' (zapis poprawiony)' : ' (notation corrected)') : ''}`)
+        : (hc === 'valid' || hc === 'corrected') ? na(pl ? 'VariantValidator nie odpowiedział — zapis sprawdzony przez Ensembl VEP' : 'VariantValidator did not answer — notation checked by Ensembl VEP')
+        : na(pl ? 'VariantValidator: brak odpowiedzi' : 'VariantValidator: no answer'));
+      db.push(live.clinvarError ? bad(`ClinVar (${pl ? 'błąd' : 'error'})`) : live.clinvar ? ok(`ClinVar ${e(live.clinvar.accession || '')} — ${live.clinvar.matchedBy === 'position' ? (pl ? 'dopasowanie po pozycji genomowej' : 'matched by genomic position') : (pl ? 'dopasowanie po zapisie HGVS' : 'matched by HGVS notation')}`) : na(pl ? 'ClinVar: nie znaleziono' : 'ClinVar: not found'));
+      db.push(live.gnomadError ? bad('gnomAD') : live.gnomad ? ok(`gnomAD${live.gnomad.found ? '' : (pl ? ' (brak w bazie)' : ' (absent)')}`) : na('gnomAD'));
+    } else if (live.kind === 'cnv') {
+      db.push(ok(`Ensembl (${e(live.assembly || '')}${live.assemblyInferred ? (pl ? ', wywnioskowany' : ', inferred') : ''})`));
+      db.push(live.clinvarError ? bad('ClinVar CNV') : ok(`ClinVar CNV (${live.clinvar?.count ?? 0})`));
+      db.push(na(pl ? 'gnomAD-SV: nie sprawdzany' : 'gnomAD-SV: not checked'));
+    } else if (live.kind === 'error') {
+      db.push(bad(`${pl ? 'błąd połączenia' : 'connection error'} (${e(String(live.error || '').slice(0, 60))})`));
+    } else {
+      db.push(na(pl ? 'brak wariantu do sprawdzenia' : 'no variant to check'));
+    }
+    db.push(live.omimError ? bad('OMIM / Monarch') : Array.isArray(live.omim) && live.omim.length ? ok('OMIM / Monarch') : na('OMIM'));
+    db.push(live.clingen ? ok(`ClinGen (${pl ? 'kopia z' : 'snapshot'} ${e(live.clingen.created || '—')})`) : na('ClinGen'));
+    add(`${pl ? 'Bazy' : 'Databases'} (${e(live.checkedAt)})`, db.join('<br>'));
+  } else {
+    add(pl ? 'Bazy' : 'Databases', na(pl ? 'nie sprawdzono' : 'not checked'));
+  }
+
+  // afterwards
+  const translated = c.analysisSource === 'ai' ? (m.translatedAt ? ok(`AI (${e(m.translatedAt)})`) : na(pl ? 'nieprzetłumaczony tekst AI' : 'AI text not translated')) : ok(pl ? 'reguły aplikacji' : 'app rules');
+  add(pl ? 'Wersja angielska' : 'English version', translated);
+  add(pl ? 'Recenzja AI' : 'AI review', c.review && !c.review.error ? `${e(c.review.at || '')}${c.review.stale ? ` (${pl ? 'nieaktualna' : 'stale'})` : ''}` : no);
+  return `<details class="gc-meta"><summary>🧾 ${pl ? 'Metryczka raportu — skąd pochodzi każda część' : 'Report record — where each part comes from'}</summary><dl>${rows.join('')}</dl></details>`;
 }

@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=202612022013';
+import { AI_PROXY_URL } from './ai-config.js?v=202612022019';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
@@ -204,7 +204,7 @@ export async function aiRemaining(accessCode) {
     const r = await fetch(AI_PROXY_URL.replace(/\/$/, '') + '/status', { method: 'POST', headers: { 'X-Access-Code': accessCode.trim() } });
     if (r.status === 401) return { error: 'bad_code' };
     const j = await r.json();
-    return { remaining: j.remaining, limit: j.limit };
+    return { remaining: j.remaining, limit: j.limit, model: j.model || null };
   } catch (e) { return null; }
 }
 
@@ -310,6 +310,7 @@ function parseAnalysis(out, meta, text) {
     throw new AiProxyError(meta.truncated ? 'truncated' : 'bad_output', { remaining: meta.remaining, outputLength: out.length });
   }
   if (meta.truncated) {
+    parsed.aiTruncated = true;
     const ip = (parsed.integrityAndProvenance ||= {});
     const prev = ip.uncertaintyNote || {};
     ip.uncertaintyNote = {

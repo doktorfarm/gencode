@@ -811,3 +811,12 @@ body.gc-own-case .mydna-bento-stage { grid-template-columns: 1fr !important; }
   body.gc-own-case .audience-bar #btn-live-check,
   body.gc-own-case #active-case-subtitle { display: none !important; }
 }
+
+/* report record (metryczka) */
+.gc-meta { margin-top: 14px; border-top: 1px solid var(--border-subtle, #E6E4F2); padding-top: 10px; font-size: 0.84rem; }
+.gc-meta summary { cursor: pointer; font-weight: 700; color: var(--text-secondary, #3D4463); }
+.gc-meta dl { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; gap: 6px 14px; margin: 10px 0 0; }
+.gc-meta dt { color: var(--text-muted, #6b7280); }
+.gc-meta dd { margin: 0; line-height: 1.5; }
+.gc-meta-ok { color: #15803d; font-weight: 700; } .gc-meta-bad { color: #b91c1c; font-weight: 700; } .gc-meta-na { color: #9ca3af; font-weight: 700; }
+@media (max-width: 700px) { .gc-meta dl { grid-template-columns: 1fr; } .gc-meta dt { margin-top: 6px; } }
