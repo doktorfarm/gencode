@@ -1349,6 +1349,30 @@ function applyInheritance(c, live) {
   }
 }
 
+/**
+ * Codes in the patient sheet written by the AI: OMIM numbers are kept only when the live OMIM data list them;
+ * ORPHA numbers cannot be checked here, so they are replaced by "do weryfikacji" (AI models invent them).
+ */
+function verifyCardCodes(c) {
+  const known = new Set();
+  for (const r of c.scienceAnalysis?.omim || []) {
+    if (r.geneMim) known.add(String(r.geneMim));
+    for (const p of r.phenotypes || []) if (p.mim) known.add(String(p.mim));
+  }
+  for (const sec of c.patientCard?.sections || []) {
+    for (const it of sec.items || []) {
+      if (!/kod|code/i.test(`${it.label?.pl || ''} ${it.label?.en || ''}`)) continue;
+      for (const lang of ['pl', 'en']) {
+        if (typeof it.text?.[lang] !== 'string') continue;
+        const tbc = lang === 'pl' ? 'do weryfikacji przez lekarza' : 'to be verified by the physician';
+        it.text[lang] = it.text[lang]
+          .replace(/ORPHA(?:NET)?\s*[:#]?\s*\d+/gi, `ORPHA: ${tbc}`)
+          .replace(/OMIM\s*[:#]?\s*#?\s*(\d{6})/gi, (m, n) => (known.has(n) ? `OMIM #${n}` : `OMIM: ${tbc}`));
+      }
+    }
+  }
+}
+
 /** A parent in the pedigree: never the proband; named as a parent, or II-1/II-2 in the offline layout (proband in III). */
 function isParent(m, c) {
   if (!m || m.proband) return false;
@@ -1674,6 +1698,7 @@ export function applyLiveData(c, live) {
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
   applyInheritance(c, live);
   refreshReportTexts(c, live, geneBefore);
+  verifyCardCodes(c);
   // a variant notation that does not match the reference: interpretation is on hold, so no risk numbers either
   if (c.hgvsInvalid) {
     const t = (c.dashboardTelemetry = c.dashboardTelemetry || {});

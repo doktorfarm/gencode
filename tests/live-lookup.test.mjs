@@ -290,3 +290,17 @@ describe('wersja EN raportu — bez polskich tekstów', () => {
     clingen: { genes: {}, regions: [{ id: 'ISCA-37446', name: '22q11.2 recurrent (DGS/VCFS) region', hi: 3, ts: 1, overlap: 95 }] }
   })));
 });
+
+describe('kody w karcie pacjenta od AI', () => {
+  test('ORPHA → „do weryfikacji”; OMIM zostaje tylko, gdy jest w danych OMIM', () => {
+    const c = offline('Gen BRCA1 c.68_69del, heterozygota.');
+    c.patientCard = { sections: [{ key: 'dx', title: { pl: 'Rozpoznanie', en: '' }, items: [{ label: { pl: 'Kody klasyfikacyjne', en: 'Codes' }, text: { pl: 'OMIM: #604370; OMIM #999999; ORPHA: 145; ICD-10: C50', en: 'OMIM #604370; ORPHA 145' } }] }] };
+    const r = applyLiveData(c, small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]) }));
+    const t = r.patientCard.sections[0].items[0].text;
+    assert.match(t.pl, /OMIM #604370/);
+    assert.doesNotMatch(t.pl, /999999|145/);
+    assert.match(t.pl, /ORPHA: do weryfikacji przez lekarza/);
+    assert.match(t.pl, /ICD-10: C50/);
+    assert.match(t.en, /ORPHA: to be verified by the physician/);
+  });
+});

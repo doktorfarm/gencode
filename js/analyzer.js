@@ -139,7 +139,9 @@ export function ensureIntegrity(c) {
     // the AI fills fixed-name fields ("genomic_grch38") and tends to add a genome build the report never gave:
     // assembly labels are dropped here — the live check states the build (given or inferred) separately
     const noBuild = (x) => String(x || '').replace(/\s*[(\[]?\s*(GRCh3[78]|hg19|hg38)(,\s*wywnioskowane|,\s*inferred)?\s*[)\]]?/gi, '').trim();
-    const what = [v.gene, v.transcript && !/band|prążek/i.test(v.transcript) ? v.transcript : '', v.hgvs_c, v.hgvs_p].map(noBuild).filter(Boolean);
+    // fields the AI fills with "nie podano w wyniku" / "brak" / "—" are not part of the observation
+    const empty0 = (x) => !x || /^(?:nie podano|brak|n\/?a|nie dotyczy|—|-|not stated|none)\b/i.test(String(x).trim());
+    const what = [v.gene, v.transcript && !/band|prążek/i.test(v.transcript) ? v.transcript : '', v.hgvs_c, v.hgvs_p].map(noBuild).filter((x) => x && !empty0(x));
     const uniq = what.filter((x, i) => what.indexOf(x) === i);
     if (uniq.length) {
       const bits = [`Laboratorium opisuje: ${uniq.join(' ')}`];
