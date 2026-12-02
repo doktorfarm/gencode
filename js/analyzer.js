@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=202612022152';
+import { AI_PROXY_URL } from './ai-config.js?v=202612030059';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
@@ -618,10 +618,13 @@ export function analyzeOfflineGeneralGenetics({ text }) {
       hgvs_p: hgvs_p || "—",
       genomic_grch38: coordMatch ? `chr${coordMatch[1]}:${coordMatch[2].replace(/\D/g, "")}–${coordMatch[3].replace(/\D/g, "")}` : "—",
       rsid: "—",
-      classification: {
-        pl: "Niesklasyfikowany — analiza offline, wymaga weryfikacji",
-        en: "Not classified — offline analysis, needs verification"
-      },
+      // the laboratory's own class when the report states it ("Klasyfikacja: zmiana patogenna")
+      classification: (() => {
+        const line = (String(input || "").match(/klasyfikacja[^:\n]*:\s*([^\n]{3,160})/i) || [])[1];
+        return line
+          ? { pl: `${line.trim().replace(/\.$/, "")} (wg laboratorium)`, en: `${line.trim().replace(/\.$/, "")} (per laboratory)` }
+          : { pl: "Niesklasyfikowany — analiza offline, wymaga weryfikacji", en: "Not classified — offline analysis, needs verification" };
+      })(),
       consequence: {
         pl: `Zidentyfikowano zmianę ${gene} ${hgvs_c} ${hgvs_p}. Model dziedziczenia: ${inheritancePl}.`,
         en: `Identified change ${gene} ${hgvs_c} ${hgvs_p}. Inheritance model: ${inheritanceEn}.`

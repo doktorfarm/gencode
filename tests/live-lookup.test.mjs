@@ -175,6 +175,18 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     applyLiveData(c, small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
     assert.equal(c.q2Analysis.cards.filter((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || '')).length, 1, 'bez duplikatu przy ponownym sprawdzeniu');
   });
+  test('analiza offline: klasyfikacja z wyniku laboratorium zamiast „Niesklasyfikowany”', () => {
+    assert.equal(offline('Delecja 22q11.21. Klasyfikacja: zmiana patogenna.').variant.classification.pl, 'zmiana patogenna (wg laboratorium)');
+    assert.match(offline('Gen PTEN c.955_958del.').variant.classification.pl, /^Niesklasyfikowany/);
+  });
+  test('CNV: gen AR z kuracji ClinGen (bez oceny dawki 30) też trafia na listę genów recesywnych', () => {
+    const c = applyLiveData(offline('Heterozygotyczna delecja arr[GRCh37] 22q11.21(18,900,000-21,500,000)x1, tetralogia Fallota.'), {
+      kind: 'cnv', checkedAt: '2026-12-01 10:00', assembly: 'GRCh37', cnv: { chr: '22', start: 18900000, end: 21500000, isDup: false, sizeKb: 2600 },
+      genes: { GRCh37: ['TBX1', 'CDC45'], GRCh38: ['TBX1'] }, clinvar: { count: 0, rows: [] },
+      clingen: { genes: { CDC45: { validity: [{ d: 'Meier-Gorlin syndrome 7', mondo: 'MONDO:0000001', moi: 'AR', cls: 'Definitive', id: 'CGGV:test', date: '2020-01-01', panel: 'Test panel', valid: true }] } }, regions: [{ id: 'ISCA-37446', name: '22q11.2 recurrent (DGS/VCFS) region (proximal, A-D) (includes TBX1)', hi: 3, ts: 1, overlap: 95 }] }
+    });
+    assert.match(JSON.stringify(c.q2Analysis.cards), /odsłonić chorobę recesywną[^"]*CDC45/);
+  });
   test('labLines (recenzja): wskazanie, materiał, metoda, klasyfikacja — bez innych linii', async () => {
     const { labLines } = await import(`${ROOT}/js/review.js`);
     const r = labLines('WYNIK\nWskazanie: dziecko 2 lata, tetralogia Fallota.\nMateriał: krew obwodowa. Metoda: mikromacierz SNP.\nWynik: arr 22q11.21x1\nKlasyfikacja: zmiana patogenna.\nUwagi: brak');
@@ -409,7 +421,7 @@ describe('VUS, rozbieżność z ClinVar, osoba zdrowa', () => {
       return l;
     };
     const c = applyLiveData(offline(vusText), live());
-    assert.match(c.q2Analysis.verdictBanner.pl, /Rozbieżność klasyfikacji: laboratorium — o niepewnym znaczeniu \(VUS\); ClinVar — Pathogenic\/Likely pathogenic \(★★\)/);
+    assert.match(c.q2Analysis.verdictBanner.pl, /Rozbieżność klasyfikacji: laboratorium — o niepewnym znaczeniu \(VUS\); ClinVar — Pathogenic\/Likely pathogenic \(★★; dotyczy: Myosin storage myopathy\)\. Sprawdź, czy ocena ClinVar odnosi się do fenotypu pacjenta/);
     assert.match(c.patientReport.summary.pl, /ClinVar jest ona opisana jako patogenny/);
     assert.match(c.patientReport.simpleSteps.pl.join(' '), /już teraz poprosić laboratorium o ponowną ocenę/);
     applyLiveData(c, live());
