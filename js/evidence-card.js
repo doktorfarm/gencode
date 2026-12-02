@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612022108';
-import { escapeHtml } from './sanitize.js?v=202612022108';
-import { toEnWhole as toEn } from './report-en.js?v=202612022108';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022108';
-import { requestReview, reviewAvailable } from './review.js?v=202612022108';
+import { CASES_DATA } from '../data/cases.js?v=202612022129';
+import { escapeHtml } from './sanitize.js?v=202612022129';
+import { toEnWhole as toEn } from './report-en.js?v=202612022129';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022129';
+import { requestReview, reviewAvailable } from './review.js?v=202612022129';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 

@@ -2,7 +2,7 @@
  * Corrected Textbook-Accurate Clinical Genetics Pedigree SVG Renderer (PTGC / Bennett / NSGC)
  * Spacious 1160x660 layout with zero label overlap, multi-line captions, and Exam B&W / Clinical Color toggle.
  */
-import { toEnWhole as toEn } from './report-en.js?v=202612022108';
+import { toEnWhole as toEn } from './report-en.js?v=202612022129';
 
 /** Shortens a label at a word boundary (no cut words like "Jedno z rodzic"). */
 function shortLabel(t, max) {

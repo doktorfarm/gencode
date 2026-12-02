@@ -3,8 +3,8 @@
  * Sends ONLY: database facts + the texts of the report (no raw lab text, no file, no personal data fields).
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022108';
-import { proxyState } from './live-lookup.js?v=202612022108';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022129';
+import { proxyState } from './live-lookup.js?v=202612022129';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
@@ -67,7 +67,8 @@ function buildReport(c) {
       heredity: cut(pl(pr.hereditaryExplanation), 1000),
       steps: (pr.simpleSteps?.pl || []).slice(0, 6).map((t) => cut(t, 400))
     },
-    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), status: m.phenotype, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 80) }))
+    // "status" is the clinical picture (symptoms), not the genotype; the proband's genotype comes from the laboratory report
+    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), proband: m.proband ? true : undefined, genotype: m.proband ? 'wariant potwierdzony w badaniu (wg wyniku)' : undefined, symptoms: m.phenotype, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 80) }))
   };
 }
 
