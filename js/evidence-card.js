@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612022019';
-import { escapeHtml } from './sanitize.js?v=202612022019';
-import { toEnWhole as toEn } from './report-en.js?v=202612022019';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022019';
-import { requestReview, reviewAvailable } from './review.js?v=202612022019';
+import { CASES_DATA } from '../data/cases.js?v=202612022022';
+import { escapeHtml } from './sanitize.js?v=202612022022';
+import { toEnWhole as toEn } from './report-en.js?v=202612022022';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612022022';
+import { requestReview, reviewAvailable } from './review.js?v=202612022022';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -272,7 +272,7 @@ export function provenanceHtml(c, pl) {
 
   // origin
   add(pl ? 'Wersja aplikacji' : 'App version', m.appVersion ? `${e(m.appVersion)}${m.dbCheckVersion && m.dbCheckVersion !== m.appVersion ? ` · ${pl ? 'bazy sprawdzone wersją' : 'databases checked with'} ${e(m.dbCheckVersion)}` : ''}` : (pl ? 'nieznana (przypadek sprzed metryczki)' : 'unknown (case made before this record)'));
-  if (m.createdAt) add(pl ? 'Utworzono' : 'Created', e(m.createdAt));
+  if (m.createdAt) add(pl ? 'Utworzono' : 'Created', `${e(m.createdAt)} UTC`);
   const src = c.analysisSource === 'ai'
     ? `${pl ? 'AI' : 'AI'}${m.aiModel ? ` (${e(m.aiModel)})` : ''}`
     : m.path === 'ai-fallback'
@@ -313,13 +313,13 @@ export function provenanceHtml(c, pl) {
     }
     db.push(live.omimError ? bad('OMIM / Monarch') : Array.isArray(live.omim) && live.omim.length ? ok('OMIM / Monarch') : na('OMIM'));
     db.push(live.clingen ? ok(`ClinGen (${pl ? 'kopia z' : 'snapshot'} ${e(live.clingen.created || '—')})`) : na('ClinGen'));
-    add(`${pl ? 'Bazy' : 'Databases'} (${e(live.checkedAt)})`, db.join('<br>'));
+    add(`${pl ? 'Bazy' : 'Databases'} (${e(live.checkedAt)} UTC)`, db.join('<br>'));
   } else {
     add(pl ? 'Bazy' : 'Databases', na(pl ? 'nie sprawdzono' : 'not checked'));
   }
 
   // afterwards
-  const translated = c.analysisSource === 'ai' ? (m.translatedAt ? ok(`AI (${e(m.translatedAt)})`) : na(pl ? 'nieprzetłumaczony tekst AI' : 'AI text not translated')) : ok(pl ? 'reguły aplikacji' : 'app rules');
+  const translated = c.analysisSource === 'ai' ? (m.translatedAt ? ok(`AI (${e(m.translatedAt)} UTC)`) : na(pl ? 'nieprzetłumaczony tekst AI' : 'AI text not translated')) : ok(pl ? 'reguły aplikacji' : 'app rules');
   add(pl ? 'Wersja angielska' : 'English version', translated);
   add(pl ? 'Recenzja AI' : 'AI review', c.review && !c.review.error ? `${e(c.review.at || '')}${c.review.stale ? ` (${pl ? 'nieaktualna' : 'stale'})` : ''}` : no);
   return `<details class="gc-meta"><summary>🧾 ${pl ? 'Metryczka raportu — skąd pochodzi każda część' : 'Report record — where each part comes from'}</summary><dl>${rows.join('')}</dl></details>`;
