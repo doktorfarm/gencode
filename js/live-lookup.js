@@ -714,6 +714,11 @@ export async function liveLookup(c, onProgress = () => {}) {
 
 const fmtAf = (af) => (af === 0 ? '0' : af < 0.0001 ? af.toExponential(2) : af.toPrecision(3));
 const both = (pl, en = pl) => ({ pl, en });
+/** Notes written by an earlier database check (re-checking replaces them instead of adding a second copy). */
+const dropOldDbNotes = (t) => String(t || '')
+  .replace(/Opis nie podaje genomu referencyjnego\.[^]*?obejmuje: [^.]*\.\s*/g, '')
+  .replace(/The report does not state the reference genome\.[^]*?covers: [^.]*\.\s*/g, '')
+  .trim();
 /** Polish number agreement: 1 nakładająca się, 2–4 nakładające się, 5+ nakładających się */
 const plOverlap = (n) => (n === 1 ? 'nakładająca się' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'nakładające się' : 'nakładających się');
 
@@ -1578,7 +1583,7 @@ export function applyLiveData(c, live) {
   c.integrityAndProvenance.sources = sources;
   if (notes.length) {
     const prev = c.integrityAndProvenance.uncertaintyNote || {};
-    c.integrityAndProvenance.uncertaintyNote = both(`${notes.join(' ')} ${prev.pl || ''}`.trim(), `${notes.join(' ')} ${prev.en || ''}`.trim());
+    c.integrityAndProvenance.uncertaintyNote = both(`${notes.join(' ')} ${dropOldDbNotes(prev.pl)}`.trim(), `${notes.join(' ')} ${dropOldDbNotes(prev.en)}`.trim());
   }
   if (live.kind === 'small' || live.kind === 'cnv') {
     const cvd = c.integrityAndProvenance.classificationVsDiagnosis || {};
@@ -1658,9 +1663,9 @@ export function applyLiveData(c, live) {
     // re-attach notes that were collected after the first write
     if (notes.length) {
       const prev = c.integrityAndProvenance.uncertaintyNote || {};
-      const plPrev = String(prev.pl || '');
+      const plPrev = dropOldDbNotes(prev.pl);
       const add = notes.filter((n) => !plPrev.includes(n));
-      if (add.length) c.integrityAndProvenance.uncertaintyNote = both(`${add.join(' ')} ${plPrev}`.trim(), `${add.join(' ')} ${prev.en || ''}`.trim());
+      if (add.length || plPrev !== String(prev.pl || '')) c.integrityAndProvenance.uncertaintyNote = both(`${add.join(' ')} ${plPrev}`.trim(), `${add.join(' ')} ${dropOldDbNotes(prev.en)}`.trim());
     }
   }
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);

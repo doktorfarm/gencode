@@ -17,9 +17,9 @@ import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
 import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=7';
 import { PROVINCES, fetchClinics } from './clinics.js?v=4';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=35';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=36';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=23';
+import { requestReview, reviewAvailable } from './review.js?v=24';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
