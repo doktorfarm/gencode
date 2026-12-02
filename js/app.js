@@ -1213,7 +1213,9 @@ class ClinicalGeneticsWorkspace {
         : { title: both('Częstość w populacji', 'Population frequency'), sub: both('nie sprawdzono', 'not checked'), val: 'n/d', unit: '' };
     const step1 = (c.pedigreeMembers || []).find((m) => m.priority === 'step1' && !m.proband) || (c.pedigreeMembers || []).find((m) => !m.proband);
     const stepPl = step1?.testMethod?.pl || c.patientReport?.simpleSteps?.pl?.[0] || '';
-    const stepEn = step1?.testMethod?.en || c.patientReport?.simpleSteps?.en?.[0] || stepPl;
+    // English only when it really is English (AI cases copy the Polish text into "en" until translated)
+    const realEn = (en, pl) => (en && en !== pl && !/[ąćęłńóśźż]/i.test(en) ? en : '');
+    const stepEn = realEn(step1?.testMethod?.en, step1?.testMethod?.pl) || realEn(c.patientReport?.simpleSteps?.en?.[0], c.patientReport?.simpleSteps?.pl?.[0]);
     const firstSentence = (t) => (String(t || '').match(/^.*?[.!?](\s|$)/) || [String(t || '')])[0].trim();
     return {
       condHeading: both('Parametry wariantu i rodziny', 'Variant & family parameters'),
@@ -1222,7 +1224,7 @@ class ClinicalGeneticsWorkspace {
       gauge: { title: both('Ryzyko dla krewnych', 'Risk for relatives'), sub: both('krewni I stopnia', 'first-degree relatives'), target: both(stepPl ? firstSentence(stepPl).replace(/^Krok \d+:\s*/, '') : 'plan ustala lekarz genetyk', stepEn ? firstSentence(stepEn).replace(/^Step \d+:\s*/, '') : 'plan set by the clinical geneticist') },
       actionBanner: {
         title: both('Następny krok: omówienie wyniku w poradni genetycznej', 'Next step: discuss the result at a genetic counselling clinic'),
-        desc: both(firstSentence(c.q2Analysis?.verdictBanner?.pl) || 'Wynik wymaga omówienia z lekarzem genetykiem.', firstSentence(c.q2Analysis?.verdictBanner?.en) || 'The result needs to be discussed with a clinical geneticist.'),
+        desc: both(firstSentence(c.q2Analysis?.verdictBanner?.pl) || 'Wynik wymaga omówienia z lekarzem genetykiem.', firstSentence(realEn(c.q2Analysis?.verdictBanner?.en, c.q2Analysis?.verdictBanner?.pl)) || 'The result needs to be discussed with a clinical geneticist.'),
         cta: both('Przejdź do raportu i rodowodu ↓', 'Go to the report and pedigree ↓')
       },
       card3sub: v.sampleSource?.pl ? both(v.sampleSource.pl, v.sampleSource.en || v.sampleSource.pl) : both('Materiał: nie podano w wyniku', 'Sample: not stated in the report')
