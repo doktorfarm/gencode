@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022044';
-import { toEn } from './report-en.js?v=202612022044';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022101';
+import { toEn } from './report-en.js?v=202612022101';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1120,6 +1120,14 @@ function rewriteForScenario(c, live, opts = {}) {
     if (m.proband && F.proband) {
       if (F.proband.phenotype) m.phenotype = F.proband.phenotype;
       m.testMethod = { pl: F.proband.test, en: FE.proband?.test || F.proband.test };
+      // genotype is confirmed even when symptoms are not described: say so instead of a bare "unknown"
+      if (m.phenotype !== 'affected' && sc !== 'INVALID') {
+        const zyg = String(c.variant?.germlineLikelihood || '').toLowerCase();
+        const geno = /homo/.test(zyg) ? ['homozygota', 'homozygous'] : /hetero|złożon/.test(zyg) ? ['heterozygota', 'heterozygous'] : ['', ''];
+        m.condition = sc === 'AR_CARRIER'
+          ? both(`Nosiciel wariantu${geno[0] ? ` (${geno[0]})` : ''} — zwykle bez objawów`, `Carrier of the variant${geno[1] ? ` (${geno[1]})` : ''} — usually without symptoms`)
+          : both(`Wariant potwierdzony w badaniu${geno[0] ? ` (${geno[0]})` : ''} — objawy do oceny klinicznej`, `Variant confirmed by testing${geno[1] ? ` (${geno[1]})` : ''} — symptoms to be assessed clinically`);
+      }
     }
   }
   // siblings and children of the proband: one entry each in the family plan, with the risk for THIS inheritance
