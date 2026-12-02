@@ -306,6 +306,7 @@ function parseAnalysis(out, meta, text) {
       en: `The AI answer was cut off (length limit) — part of the write-up may be incomplete. ${typeof prev === 'object' ? prev.en || '' : prev}`.trim()
     };
   }
+  completeFromOffline(parsed, text);
   ensureIntegrity(parsed);
   fillEnglish(parsed);
   parsed.rawText = { pl: text || '', en: text || '' };
@@ -317,6 +318,34 @@ function parseAnalysis(out, meta, text) {
     q3: { pl: "3. Postępowanie diagnostyczne u członków rodziny", en: "3. Family Diagnostic Management" }
   };
   return parsed;
+}
+
+/* ---------------- incomplete AI answers ---------------- */
+// sections a report needs; when the AI leaves one out, the app's own rules fill it (and say so)
+const CORE_SECTIONS = ['q2Analysis', 'pedigreeMembers', 'integrityAndProvenance', 'dashboardTelemetry', 'patientReport'];
+
+/** Fills sections missing from an AI answer with the local analysis of the same text. Returns the names filled. */
+export function completeFromOffline(c, text) {
+  if (!c || typeof c !== 'object' || !String(text || '').trim()) return [];
+  const missing = (k) => {
+    const v = c[k];
+    if (k === 'pedigreeMembers') return !Array.isArray(v) || !v.length;
+    if (k === 'q2Analysis') return !v || !(v.verdictBanner?.pl || (Array.isArray(v.cards) && v.cards.length));
+    if (k === 'patientReport') return !v || !(v.summary?.pl || v.simpleSteps?.pl?.length);
+    return !v || typeof v !== 'object' || !Object.keys(v).length;
+  };
+  const gaps = CORE_SECTIONS.filter(missing);
+  if (!gaps.length) return [];
+  const off = analyzeOfflineGeneralGenetics({ text });
+  for (const k of gaps) c[k] = off[k];
+  if (!c.variant) c.variant = off.variant;
+  const ip = (c.integrityAndProvenance ||= {});
+  const prev = ip.uncertaintyNote || {};
+  const pl = 'Odpowiedź AI była niepełna — brakujące części raportu (np. rodowód, uzasadnienie, plan dla rodziny) przygotowały reguły aplikacji.';
+  const en = 'The AI answer was incomplete — the missing parts (e.g. pedigree, reasoning, family plan) were prepared by the app rules.';
+  if (!String(prev.pl || '').includes('Odpowiedź AI była niepełna')) ip.uncertaintyNote = { pl: `${pl} ${prev.pl || ''}`.trim(), en: `${en} ${prev.en || ''}`.trim() };
+  c.aiIncomplete = gaps;
+  return gaps;
 }
 
 /* ---------------- English for an AI-written case ---------------- */

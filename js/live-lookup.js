@@ -1461,7 +1461,7 @@ export function applyLiveData(c, live) {
     if (live.assemblyInferred) {
       const other = asm === 'GRCh37' ? 'GRCh38' : 'GRCh37';
       notes.push(
-        `Opis nie podaje genomu referencyjnego. ${live.assemblyNote || ''}. W ${other} ten sam zakres obejmuje: ${(live.genes?.[other] || []).join(', ') || '—'}.`
+        `Opis nie podaje genomu referencyjnego.${live.assemblyNote ? ` ${String(live.assemblyNote).replace(/[.\s]+$/, '')}.` : ''} W ${other} ten sam zakres obejmuje: ${(live.genes?.[other] || []).join(', ') || '—'}.`
       );
     }
     sources.push({ db: 'Ensembl overlap', version: asm, id: `chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end}`, status: `Sprawdzono ${when}` });

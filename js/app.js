@@ -11,15 +11,15 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode21';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode30';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode31';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
 import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=7';
 import { PROVINCES, fetchClinics } from './clinics.js?v=4';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=34';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=35';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=22';
+import { requestReview, reviewAvailable } from './review.js?v=23';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -1243,6 +1243,19 @@ class ClinicalGeneticsWorkspace {
     this.activeTableFilter = 'all';
     document.querySelectorAll('.filter-pill').forEach((p) => p.classList.toggle('active', p.getAttribute('data-filter') === 'all'));
     this.activeCase = caseData;
+    // saved AI cases from an incomplete answer: fill the missing parts from the local analysis of the same text
+    if (!CASES_DATA[caseData.id] && caseData.analysisSource === 'ai') {
+      const gaps = completeFromOffline(caseData, caseData.rawText?.pl || '');
+      if (gaps.length && this.onCaseAnalyzed && caseData.live?.checkedAt) {
+        // keep the repaired case (re-saved without reopening)
+        try {
+          const KEY = 'gencode_my_cases_v1';
+          const list = JSON.parse(localStorage.getItem(KEY) || '[]');
+          const i = list.findIndex((x) => x.id === caseData.id);
+          if (i >= 0) { list[i] = sanitizeUntrustedCase(caseData); localStorage.setItem(KEY, JSON.stringify(list)); }
+        } catch (e) { /* storage blocked */ }
+      }
+    }
     // An uploaded result says nothing about which parent passed the variant on: open the family view on
     // "not yet tested" (both parents to be tested). Scenario A/B buttons still switch it. Demo cases keep A.
     const isDemo = Boolean(CASES_DATA[caseData.id]);
