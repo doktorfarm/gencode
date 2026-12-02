@@ -21,6 +21,8 @@
  * Routes: /analyze (case → report JSON), /translate (Polish report texts → English, same code and daily limit),
  *         /status, /models, /probe.
  * Copy of the code deployed in Cloudflare (source of truth: this file).
+ * 2026-12-02: /analyze asks only for the report TEXT and enforces REPORT_SCHEMA (responseSchema) — no more missing
+ *             sections; pedigree, family plan, risks and tiles come from the app rules + database check.
  * 2026-12-01: answer cap 16384 → 32768 (thinking counts against it; long reports were cut off),
  *             the stop reason is passed to the app, the last stream event is no longer dropped.
  */
@@ -120,7 +122,9 @@ export default {
     if (image) parts.push({ inline_data: { mime_type: mime, data: image } });
     const model = env.MODEL || 'gemini-3.5-flash';
     const maxOut = toInt(env.MAX_OUTPUT_TOKENS, 32768);
-    const callGemini = (withThinking, m = model) => fetch(
+    // /analyze: the answer must follow REPORT_SCHEMA (all sections present); /translate: free JSON map
+    const schema = isTranslate ? null : REPORT_SCHEMA;
+    const callGemini = (withThinking, m = model, withSchema = true) => fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
@@ -128,6 +132,7 @@ export default {
           contents: [{ role: 'user', parts }],
           generationConfig: {
             responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: maxOut,
+            ...(schema && withSchema ? { responseSchema: schema } : {}),
             ...(withThinking ? thinkingFor(m, env) : {})
           }
         })
@@ -136,12 +141,15 @@ export default {
     const transient = (st) => st === 429 || st === 500 || st === 503 || st === 504 || st === 524;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let res, lastStatus = 0;
+    let useSchema = true;
     const attempt = async (m) => {
       let thinking = true;
       for (const wait of [0, 1500, 4000]) {
         if (wait) await sleep(wait);
-        try { res = await callGemini(thinking, m); } catch { res = null; lastStatus = 0; continue; }
-        if (res.status === 400 && thinking) { thinking = false; res = await callGemini(false, m); }
+        try { res = await callGemini(thinking, m, useSchema); } catch { res = null; lastStatus = 0; continue; }
+        // a model that rejects a setting (400): first without the thinking setting, then without the schema
+        if (res.status === 400 && thinking) { thinking = false; res = await callGemini(false, m, useSchema); }
+        if (res.status === 400 && useSchema && schema) { useSchema = false; res = await callGemini(false, m, false); }
         lastStatus = res.status;
         if (res.ok || !transient(res.status) || res.status === 524) return;
       }
@@ -236,80 +244,62 @@ Input JSON:
 ${JSON.stringify(texts)}`;
 }
 
-function buildPrompt(caseText) {
-  return `You are a board-certified clinical geneticist. Analyze the provided clinical genetics case (across ANY domain: monogenic AD/AR/XL, cytogenetics/translocations, metabolic, neurogenetics, cardiogenetics, or oncogenetics) and return ONLY a valid JSON object matching this exact structure (no markdown fences). Never invent identifying personal data. Clearly separate variant classification from clinical diagnosis. To keep the answer fast: write every "pl" value in Polish and set EVERY "en" value (and "actionEn") to an empty string "", and set "rawText" to { "pl": "", "en": "" }. Keep texts concise.
-{
-  "title": { "pl": "Polish title", "en": "English title" },
-  "category": { "pl": "Dziedzina genetyki PL", "en": "Genetics domain EN" },
-  "inheritanceMode": { "pl": "Model dziedziczenia PL (np. AD, AR, XL, aberracja chromosomowa)", "en": "Inheritance mode EN" },
-  "badge": { "pl": "Polish badge", "en": "English badge" },
-  "rawText": { "pl": "Full case text in Polish", "en": "Full case text in English" },
-  "patientReport": {
-    "headline": { "pl": "Nagłówek dla pacjenta PL", "en": "Patient-friendly headline EN" },
-    "summary": { "pl": "Proste wyjaśnienie dla pacjenta bez żargonu PL", "en": "Plain-language explanation for the patient EN" },
-    "hereditaryExplanation": { "pl": "Proste wyjaśnienie dziedziczenia i ryzyka w rodzinie PL", "en": "Simple explanation of family risk EN" },
-    "simpleSteps": { "pl": ["Krok 1 dla pacjenta", "Krok 2 dla rodziny", "Krok 3"], "en": ["Step 1 for patient", "Step 2 for relatives", "Step 3"] }
+// Report text written by the AI — Polish only ("pl"); the app adds English, the pedigree, the family plan,
+// risks and the overview tiles from its own rules and the live database check (OMIM, ClinGen, ClinVar, gnomAD).
+const T = { type: 'OBJECT', properties: { pl: { type: 'STRING' } }, required: ['pl'] };
+const TLIST = { type: 'OBJECT', properties: { pl: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['pl'] };
+const REPORT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    title: T,
+    category: T,
+    inheritanceMode: T,
+    variant: {
+      type: 'OBJECT',
+      properties: {
+        gene: { type: 'STRING' }, transcript: { type: 'STRING' }, hgvs_c: { type: 'STRING' }, hgvs_p: { type: 'STRING' },
+        genomic_grch38: { type: 'STRING' }, rsid: { type: 'STRING' }, germlineLikelihood: { type: 'STRING' },
+        classification: T, consequence: T, sampleSource: T
+      },
+      required: ['gene', 'hgvs_c', 'classification']
+    },
+    q2Analysis: {
+      type: 'OBJECT',
+      properties: {
+        verdictBanner: T,
+        cards: { type: 'ARRAY', items: { type: 'OBJECT', properties: { tag: T, title: T, points: TLIST }, required: ['title', 'points'] } }
+      },
+      required: ['verdictBanner', 'cards']
+    },
+    patientReport: {
+      type: 'OBJECT',
+      properties: { headline: T, summary: T, hereditaryExplanation: T, simpleSteps: TLIST },
+      required: ['headline', 'summary', 'hereditaryExplanation', 'simpleSteps']
+    },
+    patientCard: {
+      type: 'OBJECT',
+      properties: {
+        title: T, subtitle: T, footer: T,
+        sections: { type: 'ARRAY', items: { type: 'OBJECT', properties: { key: { type: 'STRING' }, title: T, items: { type: 'ARRAY', items: { type: 'OBJECT', properties: { label: T, text: T }, required: ['label', 'text'] } } }, required: ['key', 'title', 'items'] } }
+      },
+      required: ['title', 'subtitle', 'sections', 'footer']
+    }
   },
-  "variant": {
-    "gene": "Gene symbol or Karyotype", "transcript": "RefSeq or Cytogenetic band", "hgvs_c": "c. notation or karyotype",
-    "hgvs_p": "p. notation or consequence", "genomic_grch38": "GRCh38 coordinates or locus", "rsid": "rsID or OMIM",
-    "classification": { "pl": "Klasyfikacja ACMG PL", "en": "ACMG classification EN" },
-    "consequence": { "pl": "Opis molekularny dla lekarza PL", "en": "Molecular consequence for doctor EN" },
-    "sampleSource": { "pl": "Badany materiał PL", "en": "Sample source EN" },
-    "germlineLikelihood": "e.g. 100% Germline or ~70-75%"
-  },
-  "q2Analysis": {
-    "verdictBanner": { "pl": "Główny wniosek kliniczny dla lekarza PL", "en": "Main specialist conclusion EN" },
-    "cards": [ { "tag": { "pl": "Kategoria PL", "en": "Category EN" }, "title": { "pl": "Tytuł PL", "en": "Title EN" },
-      "points": { "pl": ["Punkt specjalistyczny 1 PL", "Punkt 2 PL"], "en": ["Specialist point 1 EN", "Point 2 EN"] } } ]
-  },
-  "pedigreeMembers": [
-    { "id": "II-1", "gen": "II", "label": "II-1", "name": { "pl": "Ojciec", "en": "Father" }, "sex": "M",
-      "age": { "pl": "Wiek PL", "en": "Age EN" }, "subLabel": { "pl": "Status PL", "en": "Status EN" },
-      "deceased": false, "proband": false, "phenotype": "unaffected",
-      "condition": { "pl": "Stan kliniczny PL", "en": "Clinical condition EN" }, "x": 450, "y": 215, "priority": "step2",
-      "testMethod": { "pl": "Zalecane badanie PL", "en": "Recommended test EN" },
-      "clinicalRationale": { "pl": "Uzasadnienie dla lekarza PL", "en": "Specialist rationale EN" },
-      "riskByScenario": {
-        "pending": { "risk": "Ryzyko", "actionPl": "Zalecenie PL", "actionEn": "Action EN" },
-        "germline_paternal": { "risk": "Ryzyko", "actionPl": "Zalecenie PL", "actionEn": "Action EN" },
-        "germline_maternal": { "risk": "Ryzyko", "actionPl": "Zalecenie PL", "actionEn": "Action EN" },
-        "somatic": { "risk": "0%", "actionPl": "Zalecenie PL", "actionEn": "Action EN" } } }
-  ],
-  "patientCard": {
-    "title": { "pl": "Pisemna karta informacyjna dla pacjenta", "en": "Written patient information sheet" },
-    "subtitle": { "pl": "Nazwa choroby • na podstawie wyniku badania", "en": "Disease name • based on the test result" },
-    "sections": [
-      { "key": "dx", "title": { "pl": "Rozpoznanie", "en": "Diagnosis" }, "items": [
-        { "label": { "pl": "Nazwa choroby", "en": "Disease" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Genotyp", "en": "Genotype" }, "text": { "pl": "gen, wariant HGVS, zygotyczność, klasa ACMG", "en": "..." } },
-        { "label": { "pl": "Kody", "en": "Codes" }, "text": { "pl": "ORPHA, OMIM, ICD-10", "en": "..." } } ] },
-      { "key": "about", "title": { "pl": "Omówienie", "en": "Overview" }, "items": [
-        { "label": { "pl": "Częstość", "en": "Frequency" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Patomechanizm", "en": "Pathomechanism" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Objawy, penetracja i ekspresja", "en": "Symptoms, penetrance and expressivity" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Zależność od wieku", "en": "Age dependence" }, "text": { "pl": "...", "en": "..." } } ] },
-      { "key": "prog", "title": { "pl": "Rokowanie", "en": "Prognosis" }, "items": [
-        { "label": { "pl": "Wyleczenie", "en": "Cure" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Jakość życia i samodzielność", "en": "Quality of life and independence" }, "text": { "pl": "...", "en": "..." } } ] },
-      { "key": "risk", "title": { "pl": "Ryzyko powtórzenia", "en": "Recurrence risk" }, "items": [
-        { "label": { "pl": "Sposób dziedziczenia", "en": "Inheritance" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Potomstwo", "en": "Offspring" }, "text": { "pl": "ryzyko w %", "en": "risk in %" } },
-        { "label": { "pl": "Rodzice i rodzeństwo", "en": "Parents and siblings" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Inni krewni i diagnostyka prenatalna", "en": "Other relatives and prenatal diagnosis" }, "text": { "pl": "...", "en": "..." } } ] },
-      { "key": "rec", "title": { "pl": "Zalecenia", "en": "Recommendations" }, "items": [
-        { "label": { "pl": "Profilaktyka i nadzór", "en": "Prevention and surveillance" }, "text": { "pl": "badania i ich częstotliwość", "en": "..." } },
-        { "label": { "pl": "Leczenie", "en": "Treatment" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Dalsze postępowanie", "en": "Next steps" }, "text": { "pl": "...", "en": "..." } } ] },
-      { "key": "support", "title": { "pl": "Wsparcie", "en": "Support" }, "items": [
-        { "label": { "pl": "Organizacje pacjentów", "en": "Patient organisations" }, "text": { "pl": "...", "en": "..." } },
-        { "label": { "pl": "Placówki medyczne", "en": "Medical centres" }, "text": { "pl": "poradnie genetyczne, ośrodki eksperckie chorób rzadkich (OECR)", "en": "..." } } ] }
-    ],
-    "footer": { "pl": "Karta ma charakter informacyjny i nie zastępuje konsultacji lekarskiej. Wymaga weryfikacji przez lekarza genetyka przed przekazaniem pacjentowi.", "en": "This sheet is informational and does not replace medical consultation. It must be verified by a clinical geneticist before handing to the patient." }
-  }
-}
+  required: ['title', 'category', 'inheritanceMode', 'variant', 'q2Analysis', 'patientReport', 'patientCard']
+};
 
-Rules for "patientCard": keep exactly these 6 sections, keys and item labels. Write the "pl" text in plain, empathetic Polish for a patient (short sentences, explain any medical term), with concrete numbers where established (frequency, penetrance, recurrence risk in %). Be specific to the disease in this case. Polish context: refer to genetic counselling clinics (poradnie genetyczne), ERN networks and Polish rare-disease expert centres (OECR) in general terms. Give ORPHA/OMIM/ICD-10 codes and names of patient organisations ONLY if you are certain they exist; otherwise write "do weryfikacji przez lekarza" / "to be verified by the physician". Never invent phone numbers, addresses or URLs. If the variant is VUS or the result does not establish a diagnosis, say so clearly in "Rozpoznanie" and do not describe the disease as confirmed.
+function buildPrompt(caseText) {
+  return `You are a board-certified clinical geneticist. Read the clinical genetics result below (any domain: monogenic AD/AR/XL, CNV / cytogenetics, metabolic, neuro-, cardio- or oncogenetics) and write the TEXT of the report as JSON following the given schema. Write every "pl" value in Polish. Keep texts concise.
+
+What you write (the app adds the pedigree, the family testing plan, risk numbers and database data itself — do not write them as separate structures):
+- "title": short title with the disease name if the result establishes it (e.g. "Zespół Rotora – homozygotyczna delecja SLCO1B1 i SLCO1B3").
+- "category": genetics domain. "inheritanceMode": your assessment of the inheritance model with a short reason.
+- "variant": the variant exactly as written in the report (gene, transcript, hgvs_c, hgvs_p, coordinates, zygosity in "germlineLikelihood", the laboratory's classification, consequence, sample material ONLY if the report states it — otherwise "nie podano w wyniku").
+- "q2Analysis": "verdictBanner" = the main clinical conclusion for the doctor (2–3 sentences); "cards" = 2–4 reasoning cards, each with a title and 2–5 points.
+- "patientReport": plain, empathetic Polish for the patient: headline, summary, explanation of family risk, 3–5 next steps ("Krok 1: …").
+- "patientCard": keep exactly 6 sections with keys dx, about, prog, risk, rec, support. dx: Nazwa choroby / Genotyp / Kody; about: Częstość / Patomechanizm / Objawy, penetracja i ekspresja / Zależność od wieku; prog: Wyleczenie / Jakość życia i samodzielność; risk: Sposób dziedziczenia / Potomstwo / Rodzice i rodzeństwo / Inni krewni i diagnostyka prenatalna; rec: Profilaktyka i nadzór / Leczenie / Dalsze postępowanie; support: Organizacje pacjentów / Placówki medyczne. Footer: "Karta ma charakter informacyjny i nie zastępuje konsultacji lekarskiej. Wymaga weryfikacji przez lekarza genetyka przed przekazaniem pacjentowi."
+
+Rules: never invent identifying personal data, phone numbers, addresses or URLs. Clearly separate the variant classification from a clinical diagnosis; if the variant is a VUS or the result does not establish a diagnosis, say so and do not describe the disease as confirmed. Give ORPHA/OMIM/ICD-10 codes and patient organisations only if you are certain they exist; otherwise write "do weryfikacji przez lekarza". Concrete numbers (frequency, penetrance, recurrence risk in %) only where established. Polish context: genetic counselling clinics (poradnie genetyczne), ERN networks and rare-disease expert centres (OECR) in general terms.
 
 Case input:
 ${caseText || '(See attached image)'}`;

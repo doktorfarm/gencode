@@ -108,5 +108,9 @@ Kod: [`worker/gencode-ai.js`](./gencode-ai.js) — kopia tego, co działa w Clou
 | `MAX_OUTPUT_TOKENS` | zmienna | limit długości odpowiedzi łącznie z „myśleniem” (domyślnie 32768) |
 | `THINKING_LEVEL` | zmienna | Gemini 3.x: `low` (domyślnie) / `medium` / `high` |
 
+Od 2026-12-02 `/analyze` prosi AI wyłącznie o **tekst raportu** (tytuł, wniosek, uzasadnienie, tekst i karta dla pacjenta)
+i wymusza kompletną odpowiedź schematem (`responseSchema`). Rodowód, plan badań rodziny, ryzyka i kafelki tworzy aplikacja
+z własnych reguł i danych z baz. Jeśli model nie przyjmie schematu, worker sam ponawia zapytanie bez niego.
+
 Aktualizacja: *Workers & Pages → gencode-ai → Edit code* → zastąp cały kod zawartością pliku → *Deploy*.
 Sekrety i zmienne zostają bez zmian.

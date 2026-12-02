@@ -3,6 +3,7 @@
 import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROOT, withFetch, ndjsonResponse, jsonResponse, fetchLog } from './helpers/harness.mjs';
+import { readFileSync } from 'node:fs';
 
 const A = await import(`${ROOT}/js/analyzer.js`);
 const { parseModelJson: P, ensureIntegrity: E, analyzeOfflineGeneralGenetics: OFF, analyzeClinicalCase, AiProxyError } = A;
@@ -286,5 +287,45 @@ describe('pakiet 3: materiał, homozygota AR, płeć', () => {
     const p = O('Gen BRCA1 c.68_69del, heterozygota.').pedigreeMembers.find((m) => m.proband);
     assert.equal(p.sex, 'U');
     assert.equal(O('Pacjentka, gen BRCA1 c.68_69del.').pedigreeMembers.find((m) => m.proband).sex, 'F');
+  });
+});
+
+describe('nowy format odpowiedzi AI (sam tekst, tylko "pl", wymuszony schemat)', () => {
+  const call = (resp) => withFetch(async () => resp(), () => A.analyzeClinicalCase({ text: 'Pacjentka (fikcyjna), gen BRCA1 c.68_69del, heterozygota.', accessCode: 'TEST' }));
+  const textOnly = {
+    title: { pl: 'Zespół dziedzicznej predyspozycji BRCA1' }, category: { pl: 'Onkogenetyka' }, inheritanceMode: { pl: 'Autosomalne dominujące' },
+    variant: { gene: 'BRCA1', hgvs_c: 'c.68_69del', classification: { pl: 'Patogenny' } },
+    q2Analysis: { verdictBanner: { pl: 'Wariant patogenny w BRCA1.' }, cards: [{ tag: { pl: 'Mechanizm' }, title: { pl: 'Utrata funkcji' }, points: { pl: ['Przesunięcie ramki odczytu.'] } }] },
+    patientReport: { headline: { pl: 'Wynik' }, summary: { pl: 'Wykryto zmianę w genie BRCA1.' }, hereditaryExplanation: { pl: 'Dziedziczenie dominujące.' }, simpleSteps: { pl: ['Krok 1: Omów wynik z lekarzem genetykiem.'] } },
+    patientCard: { title: { pl: 'Karta' }, subtitle: { pl: 'BRCA1' }, footer: { pl: 'Karta informacyjna.' }, sections: [{ key: 'dx', title: { pl: 'Rozpoznanie' }, items: [{ label: { pl: 'Nazwa choroby' }, text: { pl: 'Zespół HBOC' } }] }] }
+  };
+  test('pola tylko "pl" dostają miejsce na angielski; rodowód i plan buduje aplikacja; bez noty „niepełna”', async () => {
+    const r = await call(() => ndjsonResponse([{ t: JSON.stringify(textOnly) }, { done: true, remaining: 7 }]));
+    assert.equal(r.title.pl, 'Zespół dziedzicznej predyspozycji BRCA1');
+    assert.ok('en' in r.title && 'en' in r.q2Analysis.cards[0].points);
+    assert.ok(Array.isArray(r.pedigreeMembers) && r.pedigreeMembers.length >= 2, 'rodowód z reguł aplikacji');
+    assert.doesNotMatch(r.integrityAndProvenance?.uncertaintyNote?.pl || '', /niepełna/);
+  });
+  test('brak tekstu dla lekarza (q2Analysis) → uzupełniony regułami i oznaczony notą', async () => {
+    const { q2Analysis, ...rest } = textOnly;
+    const r = await call(() => ndjsonResponse([{ t: JSON.stringify(rest) }, { done: true, remaining: 7 }]));
+    assert.ok(r.q2Analysis?.verdictBanner?.pl);
+    assert.match(r.integrityAndProvenance.uncertaintyNote.pl, /Odpowiedź AI była niepełna/);
+  });
+});
+
+describe('worker: schemat odpowiedzi (analiza statyczna)', () => {
+  const src = readFileSync(`${ROOT}/worker/gencode-ai.js`, 'utf8');
+  test('/analyze wysyła responseSchema z wymaganymi sekcjami; /translate bez schematu', () => {
+    assert.match(src, /responseSchema: schema/);
+    assert.match(src, /const schema = isTranslate \? null : REPORT_SCHEMA/);
+    for (const k of ['title', 'variant', 'q2Analysis', 'patientReport', 'patientCard']) assert.match(src.slice(src.indexOf('const REPORT_SCHEMA')), new RegExp(`'${k}'`));
+  });
+  test('model, który odrzuca schemat (400), dostaje zapytanie bez schematu', () => {
+    assert.match(src, /res\.status === 400 && useSchema && schema/);
+  });
+  test('prompt nie prosi już o rodowód ani plan rodziny', () => {
+    const p = src.slice(src.indexOf('function buildPrompt'));
+    assert.doesNotMatch(p, /pedigreeMembers|riskByScenario|dashboardTelemetry/);
   });
 });

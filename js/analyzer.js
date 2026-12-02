@@ -289,8 +289,17 @@ async function streamProxy(path, payload, accessCode, signal, alive) {
   return { out, meta };
 }
 
+/** The AI writes Polish only ({pl}); give every text field its English slot so the rest of the app sees {pl, en}. */
+function addEnglishSlots(node) {
+  if (Array.isArray(node)) { node.forEach(addEnglishSlots); return; }
+  if (!node || typeof node !== 'object') return;
+  if ('pl' in node && !('en' in node)) node.en = Array.isArray(node.pl) ? [] : '';
+  Object.values(node).forEach(addEnglishSlots);
+}
+
 function parseAnalysis(out, meta, text) {
   const parsed = parseModelJson(out);
+  if (parsed) addEnglishSlots(parsed);
   // a cut-off answer is accepted only when the core of the report (variant + clinical conclusion) arrived
   const usable = parsed && parsed.variant && parsed.q2Analysis;
   if (!parsed || (meta.truncated && !usable)) {
@@ -340,6 +349,8 @@ export function completeFromOffline(c, text) {
   const off = analyzeOfflineGeneralGenetics({ text });
   for (const k of gaps) c[k] = off[k];
   if (!c.variant) c.variant = off.variant;
+  // the pedigree is built by the app by design (the AI writes only text): no "incomplete" note for it alone
+  if (!gaps.some((k) => k !== 'pedigreeMembers')) return gaps;
   const ip = (c.integrityAndProvenance ||= {});
   const prev = ip.uncertaintyNote || {};
   const pl = 'Odpowiedź AI była niepełna — brakujące części raportu (np. rodowód, uzasadnienie, plan dla rodziny) przygotowały reguły aplikacji.';
