@@ -797,3 +797,17 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 .gc-clinics-note { font-size: 0.8rem; color: var(--text-muted, #6b7280); margin: 10px 0 0; line-height: 1.45; }
 .gc-clinic-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
 .gc-clinic-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-subtle, #E6E4F2); border-radius: 999px; text-decoration: none; font-weight: 600; }
+
+/* own (uploaded) cases: the decorative 3D locus map is not shown above the report — its data are in Level 3 */
+body.gc-own-case .mydna-anatomy-col { display: none !important; }
+body.gc-own-case .mydna-bento-stage { grid-template-columns: 1fr !important; }
+
+/* phones, own cases: the evidence card already summarises the tiles and carries the actions —
+   hide the duplicate tiles and the duplicate buttons (they stay in the page so the card can trigger them) */
+@media (max-width: 700px) {
+  body.gc-own-case .mydna-bento-stage { display: none !important; }
+  body.gc-own-case .audience-bar #btn-share-patient,
+  body.gc-own-case .audience-bar #btn-print-report,
+  body.gc-own-case .audience-bar #btn-live-check,
+  body.gc-own-case #active-case-subtitle { display: none !important; }
+}

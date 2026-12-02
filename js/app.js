@@ -149,7 +149,7 @@ const UI_TRANSLATIONS = {
     step_q3_badge: 'PLAN POSTĘPOWANIA DIAGNOSTYCZNEGO W RODZINIE',
     card_q3_title: 'Szczegółowe zalecenia diagnostyczne dla poszczególnych członków rodziny',
     filter_all: 'Wszyscy',
-    filter_urgent: 'Krok 1 (Pilne)',
+    filter_urgent: 'Krok 1 (najpierw)',
     filter_cascade: 'Krok 2–3 (Kaskadowe)',
     filter_cyto: 'Krok 4 / Dalsi krewni',
     th_member: 'Członek rodziny',
@@ -280,7 +280,7 @@ const UI_TRANSLATIONS = {
     step_q3_badge: 'FAMILY DIAGNOSTIC MANAGEMENT PLAN',
     card_q3_title: 'Detailed diagnostic recommendations for each family member',
     filter_all: 'All Members',
-    filter_urgent: 'Step 1 (Urgent)',
+    filter_urgent: 'Step 1 (first)',
     filter_cascade: 'Step 2–3 (Cascade)',
     filter_cyto: 'Step 4 / Extended',
     th_member: 'Family Member',
@@ -296,7 +296,8 @@ class ClinicalGeneticsWorkspace {
     this.lang = 'pl';
     this.activeCase = null;
     this.audienceMode = 'clinical'; // 'clinical' | 'research' | 'patient'
-    this.level2Expanded = true;
+    // on a phone the report starts with Level 1 only (Level 2 one tap away) — the full page was ~15 000 px long
+    this.level2Expanded = !(typeof window !== 'undefined' && window.matchMedia?.('(max-width: 700px)').matches);
     this.level3Expanded = false;
     this.selectedMemberId = null;
     this.pedigreeMode = 'color';
@@ -710,7 +711,8 @@ class ClinicalGeneticsWorkspace {
       this.setLevel3Expanded(false);
     } else if (mode === 'clinical') {
       patientSection?.classList.remove('patient-mode-highlighted');
-      this.setLevel2Expanded(true);
+      // phones: Level 2 stays one tap away unless the doctor chose it (switching the clinical view on explicitly)
+      this.setLevel2Expanded(scrollToWorkspace || !window.matchMedia?.('(max-width: 700px)').matches);
       this.setLevel3Expanded(false);
     } else if (mode === 'research') {
       patientSection?.classList.remove('patient-mode-highlighted');
@@ -1207,6 +1209,7 @@ class ClinicalGeneticsWorkspace {
     // An uploaded result says nothing about which parent passed the variant on: open the family view on
     // "not yet tested" (both parents to be tested). Scenario A/B buttons still switch it. Demo cases keep A.
     const isDemo = Boolean(CASES_DATA[caseData.id]);
+    document.body.classList.toggle('gc-own-case', !isDemo);
     if (!isDemo) this.simScenario = 'pending';
     else if (this.simScenario === 'pending') this.simScenario = 'germline_paternal';
     document.getElementById('sim-btn-germline')?.classList.toggle('active', this.simScenario === 'germline_paternal');
@@ -1268,7 +1271,9 @@ class ClinicalGeneticsWorkspace {
     setTxt('mydna-sample-code', [t.caseCode, t.sampleId].filter(Boolean).join(' • '));
     setTxt('mydna-qc-pill', pick(t.qcStatus));
     setTxt('mydna-greeting-title', c.title?.[this.lang] || '');
-    setTxt('mydna-greeting-sub', `${c.category?.[this.lang] || ''} • ${c.inheritanceMode?.[this.lang] || ''}`);
+    // the full inheritance sentence is in the evidence card; elsewhere only its short form (no 4× repetition)
+    const inhShort = String(c.inheritanceMode?.[this.lang] || c.inheritanceMode?.pl || '').split(' — ')[0];
+    setTxt('mydna-greeting-sub', `${c.category?.[this.lang] || ''} • ${inhShort}`);
 
     setTxt('vital-1-title', pick(t.card1?.title) || (pl ? 'Gen / Locus' : 'Gene / Locus'));
     setTxt('vital-1-sub', t.card1?.sub || [v.gene, v.hgvs_c].filter(Boolean).join(' • '));
@@ -1310,7 +1315,7 @@ class ClinicalGeneticsWorkspace {
     setRulerTick('cond-2-ruler', t.cond2?.activeTick || 7);
 
     setTxt('cond-sleep-title', pick(t.widePill?.title));
-    setTxt('cond-sleep-sub', pick(t.widePill?.sub));
+    setTxt('cond-sleep-sub', String(pick(t.widePill?.sub) || '').split(' — ')[0]);
     setTxt('cond-sleep-pill', pick(t.widePill?.pill));
 
     setTxt('cond-act-title', pick(t.gauge?.title));
@@ -1715,9 +1720,11 @@ class ClinicalGeneticsWorkspace {
       <div class="gc-ev-rows">${rows.join('')}</div>
       ${reviewHtml}
       <div class="gc-ev-actions">
-        ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review" title="${pl ? 'Trzech recenzentów AI (płatne, ok. 0,10–0,30 USD za przypadek; powtórka tego samego raportu bez opłaty)' : 'Three AI reviewers (paid, ~0.10–0.30 USD per case)'}">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')} <span class="gc-ev-muted">~0,10–0,30 USD</span></button>` : ''}
+        ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review" title="${pl ? 'Trzech recenzentów AI (płatne, ok. 0,10–0,30 USD za przypadek; powtórka tego samego raportu bez opłaty)' : 'Three AI reviewers (paid, ~0.10–0.30 USD per case)'}">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')}</button>` : ''}
         <button type="button" class="btn-outline-pill" data-ev="details">${pl ? 'Szczegóły dowodów (Poziom 3) ↓' : 'Evidence details (Level 3) ↓'}</button>
         ${!CASES_DATA[c.id] && c.analysisSource === 'ai' && aiProxyEnabled() && Object.keys(collectUntranslated(c)).length ? `<button type="button" class="btn-outline-pill" data-ev="translate" title="${pl ? 'Tłumaczenie tekstów AI na angielski (zużywa 1 analizę z dziennego limitu)' : 'AI translation of the Polish texts (uses 1 analysis from the daily limit)'}">🌐 ${pl ? 'Przetłumacz na angielski (AI)' : 'Translate to English (AI)'}</button>` : ''}
+        ${CASES_DATA[c.id] || this.role !== 'clinician' ? '' : `<button type="button" class="btn-outline-pill" data-ev="share">🔗 ${pl ? 'Udostępnij pacjentowi' : 'Share with patient'}</button>`}
+        <button type="button" class="btn-outline-pill" data-ev="print">🖨️ ${pl ? 'Drukuj / PDF' : 'Print / PDF'}</button>
         ${CASES_DATA[c.id] ? '' : `<button type="button" class="btn-outline-pill" data-ev="recheck">🔄 ${pl ? 'Sprawdź w bazach' : 'Check databases'}</button>`}
       </div>`;
     box.hidden = false;
@@ -1726,6 +1733,8 @@ class ClinicalGeneticsWorkspace {
       document.getElementById('level3-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     box.querySelector('[data-ev="recheck"]')?.addEventListener('click', () => document.getElementById('btn-live-check')?.click());
+    box.querySelector('[data-ev="share"]')?.addEventListener('click', () => document.getElementById('btn-share-patient')?.click());
+    box.querySelector('[data-ev="print"]')?.addEventListener('click', () => document.getElementById('btn-print-report')?.click());
     box.querySelector('[data-ev="translate"]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       if (btn.disabled) return;
@@ -1750,6 +1759,8 @@ class ClinicalGeneticsWorkspace {
     box.querySelector('[data-ev="review"]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       if (btn.disabled) return;
+      // paid per use: the cost is confirmed at the moment of the decision, not shown on the card all the time
+      if (!window.confirm(pl ? 'Panel trzech recenzentów AI (Claude Opus) kosztuje ok. 0,10–0,30 USD za przypadek (powtórka tego samego raportu jest bezpłatna). Uruchomić recenzję?' : 'The three-reviewer AI panel (Claude Opus) costs about USD 0.10–0.30 per case (repeating the same report is free). Run the review?')) return;
       btn.disabled = true;
       btn.textContent = pl ? 'Recenzja w toku… (do 1–2 min)' : 'Reviewing… (up to 1–2 min)';
       c.review = await requestReview(c);
@@ -2119,8 +2130,8 @@ class ClinicalGeneticsWorkspace {
     const priorityBadgeMap = {
       step1: {
         cls: 'badge-danger',
-        pl: 'KROK 1 • PILNE',
-        en: 'STEP 1 • URGENT'
+        pl: 'KROK 1 • NAJPIERW',
+        en: 'STEP 1 • FIRST'
       },
       step2: {
         cls: 'badge-amber',
