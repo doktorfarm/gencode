@@ -796,7 +796,7 @@ class ClinicalGeneticsWorkspace {
 
   aiErrorMessage(err) {
     const dict = UI_TRANSLATIONS[this.lang];
-    const map = { bad_code: dict.ai_err_bad_code, limit: dict.ai_err_limit, network: dict.ai_err_network, image: dict.ai_err_image, busy: dict.ai_err_busy, bad_output: dict.ai_err_bad_output, truncated: dict.ai_err_bad_output, empty_output: dict.ai_err_bad_output };
+    const map = { bad_code: dict.ai_err_bad_code, limit: dict.ai_err_limit, network: dict.ai_err_network, image: dict.ai_err_image, busy: dict.ai_err_busy, bad_output: dict.ai_err_bad_output, truncated: dict.ai_err_bad_output, empty_output: dict.ai_err_bad_output, too_large: dict.ai_err_upstream };
     return (map[err.code] || dict.ai_err_upstream).replace('{n}', 0).replace('{m}', err.limit ?? '');
   }
 
