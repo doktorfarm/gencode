@@ -780,3 +780,14 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 
 .gc-ai-use { display: flex; gap: 8px; align-items: flex-start; font-size: 0.86rem; font-weight: 600; margin-bottom: 8px; cursor: pointer; }
 .gc-ai-use input { margin-top: 3px; width: 18px; height: 18px; }
+
+/* "Where to go" — NFZ genetic clinics */
+.gc-clinics { margin-top: 18px; padding: 16px 18px; border: 1px solid var(--border-subtle, #E6E4F2); border-radius: 14px; background: #FAF9FE; }
+.gc-clinics h4 { margin: 0 0 6px; }
+.gc-clinics-lead { margin: 0 0 10px; font-size: 0.9rem; line-height: 1.5; }
+#gc-clinics-panel { margin-top: 12px; }
+#gc-clinics-panel select { max-width: 320px; }
+.gc-clinics-list ul { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.gc-clinics-list li { padding: 10px 12px; background: #fff; border: 1px solid var(--border-subtle, #E6E4F2); border-radius: 10px; font-size: 0.88rem; line-height: 1.5; }
+.gc-clinic-kids { font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; background: #E6E4F2; color: #2E3552; }
+.gc-clinics-src { display: block; color: var(--text-muted, #6b7280); font-size: 0.78rem; }

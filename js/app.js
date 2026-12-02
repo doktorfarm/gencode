@@ -16,6 +16,7 @@ const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
 import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=5';
+import { PROVINCES, fetchClinics } from './clinics.js?v=2';
 import { liveLookup, applyLiveData } from './live-lookup.js?v=32';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
 import { requestReview, reviewAvailable } from './review.js?v=20';
@@ -80,6 +81,12 @@ const UI_TRANSLATIONS = {
     level2_pill: 'POZIOM 2 • ROZSZERZONA INTERPRETACJA KLINICZNA',
     level3_pill: 'POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA',
     live_check: 'Sprawdź w bazach',
+    clinics_title: '🏥 Gdzie się zgłosić po wyniku?',
+    clinics_lead: 'Wynik omawia lekarz genetyk w poradni genetycznej. Na NFZ potrzebne jest skierowanie od lekarza (np. rodzinnego lub specjalisty). Przy wynikach dotyczących ryzyka nowotworów można też zgłosić się do poradni onkogenetycznej w ośrodku onkologicznym.',
+    clinics_btn: '📍 Pokaż poradnie genetyczne w moim województwie',
+    clinics_province: 'Województwo',
+    clinics_choose: '— wybierz —',
+    clinics_source: 'Źródło: NFZ, Informator o terminach leczenia (dane pobierane na bieżąco). Przed wizytą zadzwoń i potwierdź termin.',
     key_params: 'Kluczowe parametry wariantu',
     locus_map_tag: 'MAPA LOCUS GENOMOWEGO I STRUKTURY 3D',
     int_observed: 'POTWIERDZONA OBSERWACJA LABORATORYJNA',
@@ -197,6 +204,12 @@ const UI_TRANSLATIONS = {
     level2_pill: 'LEVEL 2 • EXTENDED CLINICAL INTERPRETATION',
     level3_pill: 'LEVEL 3 • ADVANCED BIOINFORMATIC EVIDENCE & PROVENANCE',
     live_check: 'Check databases',
+    clinics_title: '🏥 Where to go with this result?',
+    clinics_lead: 'The result is discussed by a clinical geneticist at a genetic counselling clinic. Under the NFZ (Polish public health insurance) a referral from a doctor (e.g. GP or specialist) is needed. For results about cancer risk, an oncogenetics clinic at a cancer centre is also an option.',
+    clinics_btn: '📍 Show genetic clinics in my voivodeship',
+    clinics_province: 'Voivodeship (region)',
+    clinics_choose: '— choose —',
+    clinics_source: 'Source: NFZ waiting-times register (loaded live). Call to confirm before your visit.',
     key_params: 'Key variant parameters',
     locus_map_tag: 'GENOMIC LOCUS & 3D STRUCTURE MAP',
     int_observed: 'CONFIRMED LABORATORY OBSERVATION',
@@ -332,6 +345,7 @@ class ClinicalGeneticsWorkspace {
     this.applyTranslations();
     // English mode: fixed Polish phrases from the app rules are translated wherever they appear (also later renders)
     this._enPass = startEnglishPass(() => this.lang === 'en');
+    this.initClinics();
     // Role entry (?role=clinician | ?role=patient): no demo case is preloaded
     if (installRoles(this, { CASES_DATA })) {
       this.setAudienceMode(this.audienceMode, false);
@@ -1095,6 +1109,44 @@ class ClinicalGeneticsWorkspace {
     });
     this.setLevel2Expanded(this.level2Expanded);
     this.setLevel3Expanded(this.level3Expanded);
+  }
+
+  /** "Where to go": NFZ genetic clinics for the chosen voivodeship, loaded only after the button is pressed. */
+  initClinics() {
+    const btn = document.getElementById('btn-show-clinics');
+    const panel = document.getElementById('gc-clinics-panel');
+    const sel = document.getElementById('gc-clinics-province');
+    const out = document.getElementById('gc-clinics-list');
+    if (!btn || !panel || !sel || !out || btn.dataset.ready) return;
+    btn.dataset.ready = '1';
+    for (const [code, name] of PROVINCES) sel.insertAdjacentHTML('beforeend', `<option value="${code}">${name}</option>`);
+    btn.addEventListener('click', () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) sel.focus();
+    });
+    sel.addEventListener('change', async () => {
+      const pl = this.lang === 'pl';
+      if (!sel.value) { out.innerHTML = ''; return; }
+      out.textContent = pl ? 'Pobieranie danych z NFZ…' : 'Loading NFZ data…';
+      try {
+        const list = await fetchClinics(sel.value);
+        if (!list.length) { out.textContent = pl ? 'NFZ nie podaje poradni genetycznych w tym województwie — sprawdź województwo sąsiednie.' : 'The NFZ lists no genetic clinics in this voivodeship — check a neighbouring one.'; return; }
+        const e = escapeHtml;
+        out.innerHTML = `<ul>${list.map((k) => {
+          const map = Number.isFinite(k.lat) && Number.isFinite(k.lon) ? `https://www.openstreetmap.org/?mlat=${k.lat}&mlon=${k.lon}#map=17/${k.lat}/${k.lon}` : '';
+          const tel = k.phone.replace(/[^\d+]/g, '');
+          const wait = k.waitDays != null ? `${pl ? 'średni czas oczekiwania' : 'average wait'}: ~${k.waitDays} ${pl ? 'dni' : 'days'}${k.updated ? ` (NFZ, ${e(k.updated)})` : ''}` : '';
+          return `<li><b>${e(k.provider)}</b>${k.children ? ` <span class="gc-clinic-kids">${pl ? 'dla dzieci' : 'for children'}</span>` : ''}
+            <div>${e(k.address)}, ${e(k.town)}${map ? ` · <a href="${e(map)}" target="_blank" rel="noopener">${pl ? 'mapa' : 'map'}</a>` : ''}</div>
+            ${k.phone ? `<div>☎ <a href="tel:${e(tel)}">${e(k.phone)}</a></div>` : ''}
+            ${wait ? `<div class="gc-ev-muted">${wait}</div>` : ''}</li>`;
+        }).join('')}</ul>`;
+      } catch (err) {
+        out.textContent = pl ? 'Nie udało się pobrać danych z NFZ. Spróbuj ponownie albo zadzwoń na infolinię NFZ: 800 190 590.' : 'Could not load NFZ data. Try again or call the NFZ hotline: 800 190 590.';
+      }
+    });
   }
 
   /** Built-in demo cases may carry authored HTML; everything else (uploaded, AI, links) is escaped. */

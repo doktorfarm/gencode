@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' https://gencode-ai.krzysztofgolacki.workers.dev https://gencode-omim.krzysztofgolacki.workers.dev https://rest.ensembl.org https://grch37.rest.ensembl.org https://eutils.ncbi.nlm.nih.gov https://gnomad.broadinstitute.org https://api-v3.monarchinitiative.org https://rest.variantvalidator.org; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' https://gencode-ai.krzysztofgolacki.workers.dev https://gencode-omim.krzysztofgolacki.workers.dev https://rest.ensembl.org https://grch37.rest.ensembl.org https://eutils.ncbi.nlm.nih.gov https://gnomad.broadinstitute.org https://api-v3.monarchinitiative.org https://rest.variantvalidator.org https://api.nfz.gov.pl; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GenCode® Workspace</title>
   <meta name="theme-color" content="#0B1226">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=gencode9" />
-  <link rel="stylesheet" href="./theme-landing.css?v=21" />
+  <link rel="stylesheet" href="./theme-landing.css?v=22" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -761,6 +761,19 @@
             </div>
           </div>
 
+          <!-- Where to go: NFZ genetic counselling clinics, loaded live only after the button is pressed -->
+          <div id="gc-clinics" class="gc-clinics">
+            <h4 data-i18n="clinics_title">🏥 Gdzie się zgłosić po wyniku?</h4>
+            <p class="gc-clinics-lead" data-i18n="clinics_lead">Wynik omawia lekarz genetyk w poradni genetycznej. Na NFZ potrzebne jest skierowanie od lekarza (np. rodzinnego lub specjalisty). Przy wynikach dotyczących ryzyka nowotworów można też zgłosić się do poradni onkogenetycznej w ośrodku onkologicznym.</p>
+            <button id="btn-show-clinics" type="button" class="btn-outline-pill" aria-expanded="false" aria-controls="gc-clinics-panel" data-i18n="clinics_btn">📍 Pokaż poradnie genetyczne w moim województwie</button>
+            <div id="gc-clinics-panel" hidden>
+              <label class="form-label" for="gc-clinics-province" data-i18n="clinics_province">Województwo</label>
+              <select id="gc-clinics-province" class="form-input"><option value="" data-i18n="clinics_choose">— wybierz —</option></select>
+              <div id="gc-clinics-list" class="gc-clinics-list" aria-live="polite"></div>
+              <small class="gc-clinics-src" data-i18n="clinics_source">Źródło: NFZ, Informator o terminach leczenia (dane pobierane na bieżąco). Przed wizytą zadzwoń i potwierdź termin.</small>
+            </div>
+          </div>
+
           <div class="patient-reassurance">
             <span>🛡️</span>
             <span id="patient-reassurance-text"></span>
@@ -1076,7 +1089,7 @@
   </button>
 
   <script src="./js/ui-enhancements.js?v=6" defer></script>
-  <script type="module" src="./js/app.js?v=gencode68"></script>
+  <script type="module" src="./js/app.js?v=gencode70"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">
