@@ -319,3 +319,35 @@ describe('ClinVar: ten sam wariant w innym zapisie (dopasowanie po pozycji genom
     assert.equal(P.spdiPlainMatch('NC_000017.11:43057062:G:', '17-43057062-TG-T'), true);
   });
 });
+
+describe('uwagi recenzentów (PTEN): dziedziczenie, rodzice, probant, rodzeństwo i dzieci', () => {
+  const ptenLive = () => small('PTEN', 'c.955_958del', '10', ['Cowden syndrome 1'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) });
+  test('AD: rodzice nie „50% / Etap 2”, tylko „jedno z rodziców może być nosicielem (lub de novo)”', () => {
+    const c = applyLiveData(offline('Gen PTEN c.955_958del, heterozygota. Interpretacja: wariant patogenny, choroba Cowdena.'), ptenLive());
+    for (const m of c.pedigreeMembers.filter((x) => /^II-[12]$/.test(x.id))) assert.match(m.riskByScenario.pending.risk, /Jedno z rodziców/);
+  });
+  test('probant bez opisu objawów nie jest oznaczony jako chory (nazwa choroby w interpretacji to nie objawy)', () => {
+    const c = applyLiveData(offline('Gen PTEN c.955_958del, heterozygota. Interpretacja: wariant patogenny związany z chorobą Cowdena.'), ptenLive());
+    assert.notEqual(c.pedigreeMembers.find((m) => m.proband).phenotype, 'affected');
+    const c2 = applyLiveData(offline('Wskazanie: rak piersi w wieku 38 lat. Gen PTEN c.955_958del, heterozygota.'), ptenLive());
+    assert.equal(c2.pedigreeMembers.find((m) => m.proband).phenotype, 'affected');
+  });
+  test('rodzeństwo i dzieci probanta w planie rodziny, z ryzykiem dla AD', () => {
+    const c = applyLiveData(offline('Gen PTEN c.955_958del, heterozygota.'), ptenLive());
+    const sib = c.pedigreeMembers.find((m) => m.role === 'sibs');
+    const kid = c.pedigreeMembers.find((m) => m.role === 'children');
+    assert.match(sib.riskByScenario.pending.risk, /Zależy od wyniku rodziców/);
+    assert.match(kid.riskByScenario.pending.risk, /^50%/);
+  });
+  test('przypadek AI: narracja AI zostaje, ale wyjaśnienie dziedziczenia i plan rodziny pochodzą z reguł', () => {
+    const c = offline('Gen PTEN c.955_958del, heterozygota.');
+    c.analysisSource = 'ai';
+    c.patientReport.summary = { pl: 'Tekst AI dla pacjenta.', en: '' };
+    c.patientReport.hereditaryExplanation = { pl: 'Każda z bliskich osób (dzieci, rodzeństwo, rodzice) ma 50% szans.', en: '' };
+    const r = applyLiveData(c, ptenLive());
+    assert.equal(r.patientReport.summary.pl, 'Tekst AI dla pacjenta.');
+    assert.doesNotMatch(r.patientReport.hereditaryExplanation.pl, /rodzice\) ma 50%/);
+    assert.match(r.patientReport.hereditaryExplanation.pl, /dominujące/);
+    assert.ok(r.pedigreeMembers.some((m) => m.role === 'children'));
+  });
+});

@@ -2,7 +2,7 @@
  * Corrected Textbook-Accurate Clinical Genetics Pedigree SVG Renderer (PTGC / Bennett / NSGC)
  * Spacious 1160x660 layout with zero label overlap, multi-line captions, and Exam B&W / Clinical Color toggle.
  */
-import { toEnWhole as toEn } from './report-en.js?v=202612022022';
+import { toEnWhole as toEn } from './report-en.js?v=202612022044';
 
 /** Shortens a label at a word boundary (no cut words like "Jedno z rodzic"). */
 function shortLabel(t, max) {
@@ -299,6 +299,12 @@ export function renderPedigreeSVG(
         customConnectors += `<line x1="${ch.x}" y1="${sibY}" x2="${ch.x}" y2="${ch.y - R}" stroke="#0b111e" stroke-width="2.4"/>`;
       });
     }
+    // children of the proband (generic "children, if any" entry): a line of descent from the proband
+    const pb = members.find(m => m.proband);
+    const kids = pb ? members.filter(m => m.role === "children") : [];
+    kids.forEach(k => {
+      customConnectors += `<line x1="${pb.x}" y1="${pb.y + R}" x2="${k.x}" y2="${k.y - R}" stroke="#0b111e" stroke-width="2.4" stroke-dasharray="6,4"/>`;
+    });
     // Generation markers: one per row of members, numbered from the members' labels (e.g. "I-1" → I)
     const rows = [...new Set(members.map(m => m.y))].sort((a, b) => a - b);
     linesSvg = rows.map((y, i) => {

@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022022';
-import { toEn } from './report-en.js?v=202612022022';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022044';
+import { toEn } from './report-en.js?v=202612022044';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -859,7 +859,68 @@ function scenarioOf(c, live) {
   if (k === 'XLR') return 'XLR';
   return 'UNKNOWN';
 }
-function rewriteForScenario(c, live) {
+/**
+ * Family plan entries for the proband's siblings and children (added when missing, texts set for the scenario).
+ * Generic entries — the real number of relatives is unknown; the clinical geneticist adjusts the plan.
+ */
+function addRelatives(c, sc, live) {
+  const ms = (c.pedigreeMembers = Array.isArray(c.pedigreeMembers) ? c.pedigreeMembers : []);
+  const p = ms.find((m) => m.proband);
+  if (!p) return;
+  const gen = String(p.gen || String(p.id || '').split('-')[0] || 'III');
+  const ROM = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+  const next = ROM[ROM.indexOf(gen) + 1] || 'IV';
+  const what = live.kind === 'cnv' ? 'tej CNV (MLPA / qPCR / FISH / mikromacierz)' : `${(c.scienceAnalysis?.variants || []).map((x) => `${x.gene} ${x.hgvsc}`).join(' i ') || 'wariantu'}`;
+  const T = {
+    AD: {
+      sibs: ['Zależy od wyniku rodziców: 50%, jeśli nosicielem jest rodzic; niskie przy de novo', 'Depends on the parents: 50% if a parent carries it; low if de novo',
+        `Badanie celowane ${what} po wyniku rodziców i poradnictwie genetycznym`, 'Targeted testing after the parents’ result and genetic counselling'],
+      kids: ['50% (każde dziecko)', '50% (each child)', `Badanie celowane ${what} po poradnictwie; u małoletnich zwykle gdy wynik zmienia opiekę`, 'Targeted testing after counselling; in minors usually when the result changes care']
+    },
+    CNV_AD: {
+      sibs: ['Zależy od wyniku rodziców (najczęściej de novo)', 'Depends on the parents (most often de novo)', `Badanie ${what} po wyniku rodziców`, 'Testing after the parents’ result'],
+      kids: ['50% (każde dziecko)', '50% (each child)', `Poradnictwo przy planowaniu rodziny; badanie ${what}`, 'Counselling for family planning; testing']
+    },
+    AR_AFFECTED: {
+      sibs: ['25% chorzy, 50% nosiciele (gdy rodzice są nosicielami)', '25% affected, 50% carriers (if both parents carry it)', `Badanie celowane ${what} — rodzeństwo z objawami w pierwszej kolejności`, 'Targeted testing — symptomatic siblings first'],
+      kids: ['Nosiciele (zwykle zdrowi), chyba że partner też jest nosicielem', 'Carriers (usually healthy) unless the partner is also a carrier', 'Badanie nosicielstwa u partnera przy planowaniu rodziny', 'Partner carrier testing for family planning']
+    },
+    AR_CARRIER: {
+      sibs: ['50% nosiciele', '50% carriers', `Badanie nosicielstwa ${what} (opcjonalnie, przy planowaniu rodziny)`, 'Carrier testing (optional, for family planning)'],
+      kids: ['50% nosiciele; choroba tylko gdy partner też jest nosicielem', '50% carriers; disease only if the partner is also a carrier', 'Badanie nosicielstwa u partnera', 'Partner carrier testing']
+    }
+  }[sc];
+  const setTexts = (m, t) => {
+    if (!t) return;
+    m.riskByScenario = { ...(m.riskByScenario || {}), pending: { risk: t[0], riskEn: t[1], actionPl: t[2], actionEn: t[3] } };
+    m.testMethod = both(t[2], t[3]);
+    m.condition = both('Do ustalenia — badanie wg planu', 'To be determined — test as planned');
+    m.phenotype = 'unknown';
+  };
+  let sib = ms.find((m) => m.role === 'sibs');
+  let kid = ms.find((m) => m.role === 'children');
+  if (!T) return; // unknown / INVALID: no relatives' risks
+  if (!sib) {
+    sib = { id: `${gen}-${ms.filter((m) => String(m.id).startsWith(gen + '-')).length + 1}`, gen, label: '', role: 'sibs', sex: 'U', deceased: false, proband: false, x: (+p.x || 580) + 190, y: +p.y || 410, priority: 'step3',
+      name: both('Rodzeństwo probanta', 'Proband’s siblings'), age: both('rodzeństwo', 'siblings'), subLabel: both('krewni I stopnia', '1st-degree relatives'),
+      clinicalRationale: both('Ryzyko zależy od pochodzenia wariantu (wynik badania rodziców).', 'The risk depends on where the variant came from (parents’ result).') };
+    sib.label = sib.id;
+    ms.push(sib);
+  }
+  if (!kid) {
+    kid = { id: `${next}-1`, gen: next, label: `${next}-1`, role: 'children', sex: 'U', deceased: false, proband: false, x: +p.x || 580, y: (+p.y || 410) + 180, priority: 'step3',
+      name: both('Dzieci probanta (jeśli są)', 'Proband’s children (if any)'), age: both('potomstwo', 'children'), subLabel: both('krewni I stopnia', '1st-degree relatives'),
+      clinicalRationale: both('Ryzyko odziedziczenia zależy od sposobu dziedziczenia.', 'The risk of inheriting depends on the inheritance pattern.') };
+    ms.push(kid);
+  }
+  setTexts(sib, T.sibs);
+  setTexts(kid, T.kids);
+}
+
+// the patient's own clinical picture (not the disease named in the lab's interpretation)
+const CLINICAL_HISTORY = /(?:objawy|wskazanie(?: do badania)?|wywiad|rozpoznanie kliniczne|u pacjent\p{L}* (?:stwierdzono|rozpoznano|występuj)|zachorował\p{L}*|leczon\p{L}* (?:z powodu|na)|po (?:mastektomii|operacji|leczeniu))\s*[:\-]?/iu;
+
+function rewriteForScenario(c, live, opts = {}) {
   const sc = scenarioOf(c, live);
   c.scenario = sc;
   const raw = `${c.rawText?.pl || ''}`.toLowerCase();
@@ -933,7 +994,8 @@ function rewriteForScenario(c, live) {
       P.heredity = 'To dziedziczenie dominujące: każde dziecko osoby ze zmianą ma 1 na 2 (50%) szans, że ją odziedziczy. Zmiana mogła zostać przekazana przez jednego z rodziców albo powstać po raz pierwszy u Ciebie.';
       P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — ustali z Tobą plan opieki i ewentualnych badań kontrolnych.', 'Krok 2: Krewni pierwszego stopnia (rodzice, rodzeństwo, dzieci) mogą wykonać badanie tej konkretnej zmiany.', 'Krok 3: U dzieci badania wykonuje się zwykle dopiero wtedy, gdy wynik zmieniałby opiekę medyczną w dzieciństwie — zdecyduje o tym lekarz genetyk.'];
       F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (lub czy powstała de novo)`, risk: 'Jedno z rodziców może być nosicielem (lub de novo)' };
-      F.proband = { phenotype: healthy ? 'unaffected' : /rak|nowotw|guz|objaw|chor/.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; plan opieki wg zaleceń dla tego genu' };
+      // "affected" only when the text describes the patient's own symptoms or history — a lab report naming the disease is not enough
+      F.proband = { phenotype: healthy ? 'unaffected' : CLINICAL_HISTORY.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; plan opieki wg zaleceń dla tego genu' };
       counsel = 'AD: dzieci i rodzeństwo nosiciela mają 50% ryzyka odziedziczenia zmiany; brak objawów u rodziców może wynikać z niepełnej penetracji lub mutacji de novo; badania predykcyjne u małoletnich tylko przy chorobach o początku w dzieciństwie z możliwą interwencją.';
       {
         // the same gene may also cause an AR disease (BRCA2 → Fanconi anemia D1): reproductive relevance
@@ -1039,10 +1101,11 @@ function rewriteForScenario(c, live) {
   }
   // write back
   const pr = (c.patientReport = c.patientReport || {});
-  pr.summary = { pl: P.summary, en: E.summary || P.summary };
+  // the AI's summary and next steps are kept (narrative); the inheritance / risk explanation is always the rules' one
+  if (!opts.keepNarrative || !pr.summary?.pl) pr.summary = { pl: P.summary, en: E.summary || P.summary };
   pr.hereditaryExplanation = { pl: P.heredity, en: E.heredity || P.heredity };
-  pr.simpleSteps = { pl: P.steps, en: E.steps || P.steps };
-  const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyka|penetracja/i.test(x.tag?.pl || ''));
+  if (!opts.keepNarrative || !pr.simpleSteps?.pl?.length) pr.simpleSteps = { pl: P.steps, en: E.steps || P.steps };
+  const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyk|penetracja|dziedzicz/i.test(`${x.tag?.pl || ''} ${x.title?.pl || ''}`));
   if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counselEn || counsel] };
   for (const m of c.pedigreeMembers || []) {
     if (isParent(m, c) && F.parents) {
@@ -1059,6 +1122,8 @@ function rewriteForScenario(c, live) {
       m.testMethod = { pl: F.proband.test, en: FE.proband?.test || F.proband.test };
     }
   }
+  // siblings and children of the proband: one entry each in the family plan, with the risk for THIS inheritance
+  addRelatives(c, sc, live);
   // recessive picture: the "inherited vs. de novo" note belongs to dominant disorders
   if ((sc === 'AR_AFFECTED' || sc === 'AR_CARRIER') && c.integrityAndProvenance?.uncertaintyNote?.pl) {
     const u = c.integrityAndProvenance.uncertaintyNote;
@@ -1117,8 +1182,9 @@ function refreshReportTexts(c, live, geneBefore) {
       c.variant.gene = label;
     }
   }
-  if (!offline) return;
   const checked = live.kind === 'small' || live.kind === 'cnv';
+  // AI-written narrative stays, but inheritance, risk numbers and the family plan always come from the rules + databases
+  if (!offline) { if (checked) rewriteForScenario(c, live, { keepNarrative: true }); return; }
   if (!checked) return;
   // 2) what the databases said, in the report's own words
   let dbLine = '';
@@ -1421,7 +1487,7 @@ function applyInheritance(c, live) {
     const pend = m.riskByScenario?.pending;
     if (!pend || !isParent(m, c)) continue;
     if (c.inheritanceClass === 'AR' || c.inheritanceClass === 'DIGENIC') pend.risk = 'Nosiciel obligatoryjny (AR)';
-    else if (c.inheritanceClass === 'AD') pend.risk = '50% / Etap 2';
+    else if (c.inheritanceClass === 'AD') { pend.risk = 'Jedno z rodziców może być nosicielem (lub de novo)'; pend.riskEn = 'One parent may be a carrier (or de novo)'; }
     else if (!d) pend.risk = 'Do ustalenia';
   }
 }

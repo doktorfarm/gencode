@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=202612022022';
+import { AI_PROXY_URL } from './ai-config.js?v=202612022044';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
@@ -145,7 +145,7 @@ export function ensureIntegrity(c) {
     const uniq = what.filter((x, i) => what.indexOf(x) === i);
     if (uniq.length) {
       const bits = [`Laboratorium opisuje: ${uniq.join(' ')}`];
-      const pos = noBuild(v.genomic_grch38);
+      const pos = empty0(v.genomic_grch38) ? '' : noBuild(v.genomic_grch38);
       // same position already written (any notation: chr17:…, NC_000017.11:g.…): compare the coordinates themselves
       const coords = (x) => (String(x).match(/\d{4,}/g) || []);
       const have = new Set(coords(uniq.join(' ')));
@@ -350,7 +350,14 @@ export function completeFromOffline(c, text) {
   const gaps = CORE_SECTIONS.filter(missing);
   if (!gaps.length) return [];
   const off = analyzeOfflineGeneralGenetics({ text });
-  for (const k of gaps) c[k] = off[k];
+  const offGene = String(off.variant?.gene || '');
+  const aiGene = String(c.variant?.gene || '').trim();
+  for (const k of gaps) {
+    let part = off[k];
+    // the local reading may take a word from a noisy photo for a gene ("TENIS / PTEN"): use the AI's reading of the gene
+    if (aiGene && offGene && offGene !== aiGene && !/Gen \/ Locus/.test(aiGene)) part = JSON.parse(JSON.stringify(part).split(offGene).join(aiGene));
+    c[k] = part;
+  }
   if (!c.variant) c.variant = off.variant;
   // the pedigree is built by the app by design (the AI writes only text): no "incomplete" note for it alone
   if (!gaps.some((k) => k !== 'pedigreeMembers')) return gaps;
@@ -820,7 +827,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         testMethod: { pl: `Celowane badanie ${gene} ${hgvs_c} z krwi obwodowej`, en: `Targeted ${gene} ${hgvs_c} peripheral blood test` },
         clinicalRationale: arLike ? { pl: "W chorobie recesywnej oboje rodzice są zwykle nosicielami; badanie to potwierdza i określa ryzyko dla rodzeństwa.", en: "In a recessive disorder both parents are usually carriers; testing confirms this and sets the risk for siblings." } : { pl: "Badanie rodziców pozwala określić pochodzenie allelu (ojcowskie vs. matczyne vs. de novo).", en: "Parental testing establishes paternal vs. maternal origin or de novo status." },
         riskByScenario: {
-          pending: { risk: isRecessive ? "100% (Nosiciel AR)" : "50% / Etap 2", actionPl: `Badanie celowane w kierunku ${gene} ${hgvs_c}`, actionEn: `Targeted test for ${gene} ${hgvs_c}` },
+          pending: { risk: arLike ? "Prawdopodobny nosiciel (do potwierdzenia)" : "Jedno z rodziców może być nosicielem (lub de novo)", actionPl: `Badanie celowane w kierunku ${gene} ${hgvs_c}`, actionEn: `Targeted test for ${gene} ${hgvs_c}` },
           germline_paternal: { risk: "100%", actionPl: "Nosiciel — kaskadowe badanie linii ojczystej", actionEn: "Carrier — cascade test paternal branch" },
           germline_maternal: { risk: "0%", actionPl: "Wynik ujemny", actionEn: "Negative result" },
           somatic: { risk: "0%", actionPl: "Brak wskazań", actionEn: "Not indicated" }
@@ -836,7 +843,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         testMethod: { pl: `Celowane badanie ${gene} ${hgvs_c} z krwi obwodowej`, en: `Targeted ${gene} ${hgvs_c} peripheral blood test` },
         clinicalRationale: arLike ? { pl: "W chorobie recesywnej oboje rodzice są zwykle nosicielami; badanie to potwierdza i określa ryzyko dla rodzeństwa.", en: "In a recessive disorder both parents are usually carriers; testing confirms this and sets the risk for siblings." } : { pl: "Badanie matki pozwala określić pochodzenie allelu w linii matczynej.", en: "Establishes whether the variant segregates on the maternal side." },
         riskByScenario: {
-          pending: { risk: isRecessive || isXLinked ? "100% (Nosicielka)" : "50% / Etap 2", actionPl: `Badanie celowane w kierunku ${gene} ${hgvs_c}`, actionEn: `Targeted test for ${gene} ${hgvs_c}` },
+          pending: { risk: arLike ? "Prawdopodobna nosicielka (do potwierdzenia)" : isXLinked ? "Możliwa nosicielka (do potwierdzenia)" : "Jedno z rodziców może być nosicielem (lub de novo)", actionPl: `Badanie celowane w kierunku ${gene} ${hgvs_c}`, actionEn: `Targeted test for ${gene} ${hgvs_c}` },
           germline_paternal: { risk: "0%", actionPl: "Wynik ujemny", actionEn: "Negative result" },
           germline_maternal: { risk: "100%", actionPl: "Nosicielka — kaskadowe badanie linii matczynej", actionEn: "Carrier — cascade test maternal branch" },
           somatic: { risk: "0%", actionPl: "Brak wskazań", actionEn: "Not indicated" }
@@ -846,7 +853,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
         id: "III-1", gen: "III", label: "III-1",
         name: { pl: "Probant (Osoba badana ↗)", en: "Proband (Index Patient ↗)" },
         sex: probandSex, age: { pl: "Probant ↗", en: "Proband ↗" }, subLabel: { pl: `${gene} ${hgvs_c}`, en: `${gene} ${hgvs_c}` },
-        deceased: false, proband: true, phenotype: "affected",
+        deceased: false, proband: true, phenotype: /objawy|wskazanie|wywiad|rozpoznanie kliniczne|zachorował|leczon\p{L}* (?:z powodu|na)/iu.test(input) ? "affected" : "unknown",
         condition: { pl: `Wynik molekularny (nie rozpoznanie): ${gene} ${hgvs_c} ${hgvs_p}`, en: `Molecular finding (not a diagnosis): ${gene} ${hgvs_c} ${hgvs_p}` },
         x: 580, y: 410, priority: "step1",
         testMethod: { pl: isSomaticMentioned ? `KROK 1: Weryfikacja ${gene} ${hgvs_c} z krwi obwodowej` : `Potwierdzony wynik molekularny ${gene} — opieka specjalistyczna`, en: isSomaticMentioned ? `STEP 1: Peripheral blood verification of ${gene} ${hgvs_c}` : `Confirmed molecular finding in ${gene} — specialist management` },

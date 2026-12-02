@@ -329,3 +329,12 @@ describe('worker: schemat odpowiedzi (analiza statyczna)', () => {
     assert.doesNotMatch(p, /pedigreeMembers|riskByScenario|dashboardTelemetry/);
   });
 });
+
+describe('uzupełnianie rodowodu przy AI: nazwa genu z odczytu AI, nie z zaszumionego OCR', () => {
+  test('„TENIS / PTEN” z lokalnego odczytu zamienione na gen od AI', () => {
+    const c = { variant: { gene: 'PTEN', hgvs_c: 'c.955_958del' }, q2Analysis: { verdictBanner: { pl: 'x', en: '' }, cards: [] }, patientReport: { summary: { pl: 's', en: '' } } };
+    A.completeFromOffline(c, 'gen TENIS i PTEN c.955_958del heterozygota');
+    assert.doesNotMatch(JSON.stringify(c.pedigreeMembers), /TENIS/);
+    assert.match(JSON.stringify(c.pedigreeMembers), /PTEN/);
+  });
+});
