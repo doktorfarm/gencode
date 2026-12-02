@@ -1194,6 +1194,41 @@ class ClinicalGeneticsWorkspace {
     return CASES_DATA[this.activeCase?.id] ? String(t ?? '') : escapeHtml(t);
   }
 
+  /**
+   * Overview tiles for cases that do not carry their own telemetry (AI-written cases, older saved cases):
+   * every value comes from the case itself (database check, inheritance, family plan) — nothing invented.
+   */
+  telemetryDefaults(c) {
+    const both = (pl, en) => ({ pl, en });
+    const live = c.live || {};
+    const sci = c.scienceAnalysis || {};
+    const v = c.variant || {};
+    const inhPl = String(c.inheritanceMode?.pl || '').split(' — ')[0];
+    const inhEn = String(c.inheritanceMode?.en || c.inheritanceMode?.pl || '').split(' — ')[0];
+    const af = sci.gnomad?.globalAF;
+    const cond1 = live.kind === 'cnv'
+      ? { title: both('Częstość w populacji', 'Population frequency'), sub: both('CNV — gnomAD-SV nie jest sprawdzany', 'CNV — gnomAD-SV not checked'), val: 'n/d', unit: '' }
+      : af && !/nie|do weryfik|not/i.test(String(af))
+        ? { title: both('Częstość gnomAD v4', 'gnomAD v4 frequency'), sub: both('populacja ogólna', 'general population'), val: String(af).split(' ')[0], unit: 'AF' }
+        : { title: both('Częstość w populacji', 'Population frequency'), sub: both('nie sprawdzono', 'not checked'), val: 'n/d', unit: '' };
+    const step1 = (c.pedigreeMembers || []).find((m) => m.priority === 'step1' && !m.proband) || (c.pedigreeMembers || []).find((m) => !m.proband);
+    const stepPl = step1?.testMethod?.pl || c.patientReport?.simpleSteps?.pl?.[0] || '';
+    const stepEn = step1?.testMethod?.en || c.patientReport?.simpleSteps?.en?.[0] || stepPl;
+    const firstSentence = (t) => (String(t || '').match(/^.*?[.!?](\s|$)/) || [String(t || '')])[0].trim();
+    return {
+      condHeading: both('Parametry wariantu i rodziny', 'Variant & family parameters'),
+      cond1,
+      widePill: { title: both('Model dziedziczenia i plan dla rodziny', 'Inheritance model & family plan'), sub: both(inhPl || 'do ustalenia', inhEn || 'to be determined'), pill: both('KROK 1: KONSULTACJA GENETYCZNA', 'STEP 1: GENETIC COUNSELLING') },
+      gauge: { title: both('Ryzyko dla krewnych', 'Risk for relatives'), sub: both('krewni I stopnia', 'first-degree relatives'), target: both(stepPl ? firstSentence(stepPl).replace(/^Krok \d+:\s*/, '') : 'plan ustala lekarz genetyk', stepEn ? firstSentence(stepEn).replace(/^Step \d+:\s*/, '') : 'plan set by the clinical geneticist') },
+      actionBanner: {
+        title: both('Następny krok: omówienie wyniku w poradni genetycznej', 'Next step: discuss the result at a genetic counselling clinic'),
+        desc: both(firstSentence(c.q2Analysis?.verdictBanner?.pl) || 'Wynik wymaga omówienia z lekarzem genetykiem.', firstSentence(c.q2Analysis?.verdictBanner?.en) || 'The result needs to be discussed with a clinical geneticist.'),
+        cta: both('Przejdź do raportu i rodowodu ↓', 'Go to the report and pedigree ↓')
+      },
+      card3sub: v.sampleSource?.pl ? both(v.sampleSource.pl, v.sampleSource.en || v.sampleSource.pl) : both('Materiał: nie podano w wyniku', 'Sample: not stated in the report')
+    };
+  }
+
   /** Text of a {pl, en} field in the current language; English also gets the app's fixed Polish phrases translated. */
   T(o) {
     if (o == null) return '';
@@ -1257,10 +1292,23 @@ class ClinicalGeneticsWorkspace {
     const c = this.activeCase;
     if (!c) return;
     // Never borrow another case's telemetry: missing fields are shown as "—", not demo values
-    const t = c.dashboardTelemetry || {};
+    const t0 = c.dashboardTelemetry || {};
     const v = c.variant || {};
     const pl = this.lang === 'pl';
     const ND = '—';
+    // fill what the case does not provide (AI cases have no overview data of their own)
+    const D = CASES_DATA[c.id] ? {} : this.telemetryDefaults(c);
+    const has = (x) => x && (typeof x !== 'object' || Object.values(x).some((y) => y !== undefined && y !== null && y !== '' && y !== '—'));
+    const pickObj = (a, b) => {
+      if (!has(a)) return b;
+      if (!b || typeof a !== 'object') return a;
+      const out = { ...b };
+      for (const [k, val] of Object.entries(a)) if (has(val)) out[k] = val;
+      return out;
+    };
+    const t = { ...t0 };
+    for (const k of ['condHeading', 'cond1', 'widePill', 'gauge', 'actionBanner']) if (D[k]) t[k] = pickObj(t0[k], D[k]);
+    if (D.card3sub && !has(t0.card3?.sub)) t.card3 = { ...(t0.card3 || {}), sub: D.card3sub };
 
     const setTxt = (id, val) => {
       const el = document.getElementById(id);
