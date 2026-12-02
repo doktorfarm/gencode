@@ -200,14 +200,15 @@ function fillEnglish(node) {
 const AI_TOTAL_MS = 150000;
 const AI_IDLE_MS = 45000;
 
-async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }) {
+/** POST to the AI worker and collect its streamed answer, with the overall / silence time limits. */
+async function proxyCall(path, payload, accessCode) {
   const ctl = new AbortController();
   let timedOut = false;
   const total = setTimeout(() => { timedOut = true; ctl.abort(); }, AI_TOTAL_MS);
   let idle = setTimeout(() => { timedOut = true; ctl.abort(); }, AI_IDLE_MS);
   const alive = () => { clearTimeout(idle); idle = setTimeout(() => { timedOut = true; ctl.abort(); }, AI_IDLE_MS); };
   try {
-    return await readProxy({ text, imageBase64, imageMimeType, accessCode, signal: ctl.signal, alive });
+    return await streamProxy(path, payload, accessCode, ctl.signal, alive);
   } catch (e) {
     if (timedOut && !(e instanceof AiProxyError && e.code !== 'network')) throw new AiProxyError('timeout');
     throw e;
@@ -217,13 +218,18 @@ async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }
   }
 }
 
-async function readProxy({ text, imageBase64, imageMimeType, accessCode, signal, alive }) {
+async function analyzeWithProxy({ text, imageBase64, imageMimeType, accessCode }) {
+  const { out, meta } = await proxyCall('/analyze', { text, imageBase64: imageBase64 || '', imageMimeType: imageMimeType || '' }, accessCode);
+  return parseAnalysis(out, meta, text);
+}
+
+async function streamProxy(path, payload, accessCode, signal, alive) {
   let r;
   try {
-    r = await fetch(AI_PROXY_URL.replace(/\/$/, '') + '/analyze', {
+    r = await fetch(AI_PROXY_URL.replace(/\/$/, '') + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Access-Code': accessCode },
-      body: JSON.stringify({ text, imageBase64: imageBase64 || '', imageMimeType: imageMimeType || '' }),
+      body: JSON.stringify(payload),
       signal
     });
   } catch (e) {
@@ -258,6 +264,10 @@ async function readProxy({ text, imageBase64, imageMimeType, accessCode, signal,
     throw new AiProxyError('network');
   }
   if (!meta || meta.error) throw new AiProxyError((meta && meta.error) || 'upstream', { remaining: meta && meta.remaining });
+  return { out, meta };
+}
+
+function parseAnalysis(out, meta, text) {
   const parsed = parseModelJson(out);
   // a cut-off answer is accepted only when the core of the report (variant + clinical conclusion) arrived
   const usable = parsed && parsed.variant && parsed.q2Analysis;
@@ -285,6 +295,68 @@ async function readProxy({ text, imageBase64, imageMimeType, accessCode, signal,
     q3: { pl: "3. Postępowanie diagnostyczne u członków rodziny", en: "3. Family Diagnostic Management" }
   };
   return parsed;
+}
+
+/* ---------------- English for an AI-written case ---------------- */
+// the lab text and model-internal fields are never sent; everything else with Polish but no English is
+const NO_TRANSLATE = new Set(['rawText', 'live', 'scienceAnalysis', 'dashboardTelemetry', 'review', 'questions', 'simulator']);
+
+/** Polish texts of a case that have no English yet, as a flat { key: text } map (key = path in the case). */
+export function collectUntranslated(c, maxChars = 55000) {
+  const out = {};
+  let size = 0;
+  const add = (key, t) => {
+    const v = String(t || '').trim();
+    if (!v || size + v.length > maxChars) return;
+    out[key] = v;
+    size += v.length;
+  };
+  const walk = (node, path) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach((x, i) => walk(x, `${path}.${i}`)); return; }
+    if ('pl' in node && 'en' in node) {
+      if (typeof node.pl === 'string' && (!node.en || node.en === node.pl)) add(`${path}.pl`, node.pl);
+      else if (Array.isArray(node.pl)) node.pl.forEach((x, i) => { if (typeof x === 'string' && (!Array.isArray(node.en) || !node.en[i] || node.en[i] === x)) add(`${path}.pl.${i}`, x); });
+      return;
+    }
+    if (typeof node.actionPl === 'string' && (!node.actionEn || node.actionEn === node.actionPl)) add(`${path}.actionPl`, node.actionPl);
+    for (const [k, v] of Object.entries(node)) if (!NO_TRANSLATE.has(k) && v && typeof v === 'object') walk(v, path ? `${path}.${k}` : k);
+  };
+  walk(c, '');
+  return out;
+}
+
+/** Writes translated texts back as the English side of each field. Returns how many were applied. */
+export function applyTranslation(c, map) {
+  let n = 0;
+  for (const [key, en] of Object.entries(map || {})) {
+    if (typeof en !== 'string' || !en.trim()) continue;
+    const parts = key.replace(/^\./, '').split('.');
+    let obj = c;
+    // ….pl  → set .en ;  ….pl.<i> → set .en[i] ;  ….actionPl → set .actionEn
+    const last = parts[parts.length - 1];
+    const idx = /^\d+$/.test(last) && parts[parts.length - 2] === 'pl' ? Number(last) : null;
+    const upto = idx !== null ? parts.length - 2 : parts.length - 1;
+    for (let i = 0; i < upto && obj; i++) obj = obj[/^\d+$/.test(parts[i]) ? Number(parts[i]) : parts[i]];
+    if (!obj || typeof obj !== 'object') continue;
+    if (idx !== null) { if (!Array.isArray(obj.en) || obj.en === obj.pl) obj.en = Array.isArray(obj.pl) ? obj.pl.slice() : []; obj.en[idx] = en; n++; }
+    else if (last === 'pl') { obj.en = en; n++; }
+    else if (last === 'actionPl') { obj.actionEn = en; n++; }
+  }
+  return n;
+}
+
+/** Asks the AI worker for English versions of the case's Polish texts (uses one analysis from the daily limit). */
+export async function translateCaseToEnglish(c, accessCode) {
+  if (!AI_PROXY_URL || !accessCode) throw new AiProxyError('bad_code');
+  const texts = collectUntranslated(c);
+  const keys = Object.keys(texts);
+  if (!keys.length) return { applied: 0, remaining: null };
+  const { out, meta } = await proxyCall('/translate', { texts }, accessCode.trim());
+  const map = parseModelJson(out);
+  if (!map) throw new AiProxyError(meta.truncated ? 'truncated' : 'bad_output', { remaining: meta.remaining });
+  const applied = applyTranslation(c, map);
+  return { applied, total: keys.length, remaining: meta.remaining, truncated: !!meta.truncated };
 }
 
 export function analyzeOfflineGeneralGenetics({ text }) {

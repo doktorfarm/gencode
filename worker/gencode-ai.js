@@ -18,6 +18,8 @@
  *   Var     THINKING_BUDGET     – Gemini 2.5: thinking tokens (default 512)
  *   Var     ALLOWED_ORIGINS     – comma-separated, default "https://doktorfarm.github.io"
  *
+ * Routes: /analyze (case → report JSON), /translate (Polish report texts → English, same code and daily limit),
+ *         /status, /models, /probe.
  * Copy of the code deployed in Cloudflare (source of truth: this file).
  * 2026-12-01: answer cap 16384 → 32768 (thinking counts against it; long reports were cut off),
  *             the stop reason is passed to the app, the last stream event is no longer dropped.
@@ -26,6 +28,7 @@
 const MAX_TEXT = 20000;              // characters of case text
 const MAX_IMAGE_B64 = 5_600_000;     // ≈ 4 MB image
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
+const MAX_TRANSLATE = 60000;         // characters of report text to translate
 
 export default {
   async fetch(request, env) {
@@ -49,7 +52,7 @@ export default {
     if (!okOrigin) return json(403, { error: 'origin' });
 
     const url = new URL(request.url);
-    if (request.method !== 'POST' || !['/analyze', '/status', '/models', '/probe'].includes(url.pathname)) return json(404, { error: 'not_found' });
+    if (request.method !== 'POST' || !['/analyze', '/translate', '/status', '/models', '/probe'].includes(url.pathname)) return json(404, { error: 'not_found' });
 
     // ---- access code ----
     const code = (request.headers.get('X-Access-Code') || '').trim();
@@ -89,11 +92,23 @@ export default {
     // ---- input ----
     let body;
     try { body = await request.json(); } catch { return json(400, { error: 'bad_json' }); }
-    const text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : '';
-    const image = typeof body.imageBase64 === 'string' ? body.imageBase64 : '';
-    const mime = typeof body.imageMimeType === 'string' ? body.imageMimeType : '';
-    if (!text.trim() && !image) return json(400, { error: 'empty' });
-    if (image && (image.length > MAX_IMAGE_B64 || !IMAGE_TYPES.includes(mime))) return json(413, { error: 'image' });
+    const isTranslate = url.pathname === '/translate';
+    let text = '', image = '', mime = '', toTranslate = null;
+    if (isTranslate) {
+      // { texts: { key: "Polish text", … } } — flat map of strings only
+      const t = body && typeof body.texts === 'object' && !Array.isArray(body.texts) ? body.texts : null;
+      if (!t) return json(400, { error: 'empty' });
+      toTranslate = {};
+      for (const [k, v] of Object.entries(t).slice(0, 600)) if (typeof v === 'string' && v.trim() && /^[\w.\-]{1,120}$/.test(k)) toTranslate[k] = v.slice(0, 4000);
+      if (!Object.keys(toTranslate).length) return json(400, { error: 'empty' });
+      if (JSON.stringify(toTranslate).length > MAX_TRANSLATE) return json(413, { error: 'too_large' });
+    } else {
+      text = typeof body.text === 'string' ? body.text.slice(0, MAX_TEXT) : '';
+      image = typeof body.imageBase64 === 'string' ? body.imageBase64 : '';
+      mime = typeof body.imageMimeType === 'string' ? body.imageMimeType : '';
+      if (!text.trim() && !image) return json(400, { error: 'empty' });
+      if (image && (image.length > MAX_IMAGE_B64 || !IMAGE_TYPES.includes(mime))) return json(413, { error: 'image' });
+    }
 
     // Count the attempt before calling the model (protects the budget against retries/abuse)
     const ttl = { expirationTtl: 60 * 60 * 48 };
@@ -101,7 +116,7 @@ export default {
     await env.USAGE?.put(allKey, String(usedAll + 1), ttl);
 
     // ---- Gemini (streamed, so long generations never hit an idle timeout) ----
-    const parts = [{ text: buildPrompt(text) }];
+    const parts = [{ text: isTranslate ? buildTranslatePrompt(toTranslate) : buildPrompt(text) }];
     if (image) parts.push({ inline_data: { mime_type: mime, data: image } });
     const model = env.MODEL || 'gemini-3.5-flash';
     const maxOut = toInt(env.MAX_OUTPUT_TOKENS, 32768);
@@ -211,6 +226,14 @@ async function codeMatches(code, codes) {
   let ok = false;
   for (const c of codes) if ((await shortHash(c)) === h) ok = true;
   return ok;
+}
+
+function buildTranslatePrompt(texts) {
+  return `You translate a clinical genetics report from Polish into English for clinicians and patients.
+Input: a JSON object whose values are Polish texts. Output: ONLY a JSON object with exactly the same keys, each value translated into natural, accurate English.
+Rules: keep gene symbols, HGVS / ISCN notation, coordinates, OMIM / ORPHA / ICD codes, numbers, percentages and units exactly as written; keep the register (plain words for patient texts, clinical terms for clinician texts); do not add, drop or explain anything; Polish organisation or clinic names may stay in Polish with a short English gloss in brackets; if a value is already English, return it unchanged.
+Input JSON:
+${JSON.stringify(texts)}`;
 }
 
 function buildPrompt(caseText) {

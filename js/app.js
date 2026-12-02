@@ -11,7 +11,7 @@
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
 import { renderPedigreeSVG } from './pedigree.js?v=gencode19';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError } from './analyzer.js?v=gencode26';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode27';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
@@ -1613,12 +1613,13 @@ class ClinicalGeneticsWorkspace {
         <h2 id="gc-evidence-title">${pl ? 'Podsumowanie dowodów' : 'Evidence summary'}</h2>
         <span class="gc-ev-when">${when}</span>
       </div>
-      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && c.analysisSource === 'ai' ? `<div class="gc-ev-warn">The narrative of this report (patient text, information sheet, reasoning) was written by the AI in Polish and is shown as written; database data, labels and the family plan are in English.</div>` : ''}
+      <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && c.analysisSource === 'ai' && Object.keys(collectUntranslated(c)).length ? `<div class="gc-ev-warn">The narrative of this report (patient text, information sheet, reasoning) was written by the AI in Polish and is shown as written; database data, labels and the family plan are in English.</div>` : ''}
       <div class="gc-ev-rows">${rows.join('')}</div>
       ${reviewHtml}
       <div class="gc-ev-actions">
         ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review" title="${pl ? 'Trzech recenzentów AI (płatne, ok. 0,10–0,30 USD za przypadek; powtórka tego samego raportu bez opłaty)' : 'Three AI reviewers (paid, ~0.10–0.30 USD per case)'}">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')} <span class="gc-ev-muted">~0,10–0,30 USD</span></button>` : ''}
         <button type="button" class="btn-outline-pill" data-ev="details">${pl ? 'Szczegóły dowodów (Poziom 3) ↓' : 'Evidence details (Level 3) ↓'}</button>
+        ${!CASES_DATA[c.id] && c.analysisSource === 'ai' && aiProxyEnabled() && Object.keys(collectUntranslated(c)).length ? `<button type="button" class="btn-outline-pill" data-ev="translate" title="${pl ? 'Tłumaczenie tekstów AI na angielski (zużywa 1 analizę z dziennego limitu)' : 'AI translation of the Polish texts (uses 1 analysis from the daily limit)'}">🌐 ${pl ? 'Przetłumacz na angielski (AI)' : 'Translate to English (AI)'}</button>` : ''}
         ${CASES_DATA[c.id] ? '' : `<button type="button" class="btn-outline-pill" data-ev="recheck">🔄 ${pl ? 'Sprawdź w bazach' : 'Check databases'}</button>`}
       </div>`;
     box.hidden = false;
@@ -1627,6 +1628,23 @@ class ClinicalGeneticsWorkspace {
       document.getElementById('level3-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     box.querySelector('[data-ev="recheck"]')?.addEventListener('click', () => document.getElementById('btn-live-check')?.click());
+    box.querySelector('[data-ev="translate"]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      let code = '';
+      try { code = localStorage.getItem(AI_CODE_KEY) || ''; } catch (err) { /* storage blocked */ }
+      if (!code) { btn.textContent = pl ? 'Brak zapisanego kodu AI — wykonaj najpierw analizę AI' : 'No saved AI code — run an AI analysis first'; return; }
+      btn.disabled = true;
+      btn.textContent = pl ? 'Tłumaczenie… (do 1–2 min)' : 'Translating… (up to 1–2 min)';
+      try {
+        await translateCaseToEnglish(c, code);
+        if (this.onCaseAnalyzed && !CASES_DATA[c.id]) this.onCaseAnalyzed(c); // save + re-render
+        else this.renderActiveCase();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = `${pl ? 'Tłumaczenie nie powiodło się' : 'Translation failed'} (${err.code || 'error'})`;
+      }
+    });
     box.querySelector('[data-ev="review"]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       if (btn.disabled) return;
