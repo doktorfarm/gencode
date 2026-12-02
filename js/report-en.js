@@ -131,6 +131,9 @@ RULES.push(
   [/ARCHITEKTURA DOMEN BIAŁKA 3D/g, '3D PROTEIN DOMAIN ARCHITECTURE'],
   [/MATERIAŁ I WALIDACJA KASKADOWA/g, 'SAMPLE & CASCADE VALIDATION'],
   [/^Przejdź do treści$/, 'Skip to content'],
+  // scale labels on the overview cards (ui-enhancements.js draws them once, in the language of that moment)
+  [/^Wspierający$/, 'Supporting'], [/^Bardzo silny$/, 'Very strong'], [/^Łagodny$/, 'Benign'], [/^Patogenny$/, 'Pathogenic'],
+  [/^Germinalny$/, 'Germline'], [/^Somatyczny$/, 'Somatic'], [/^50% heterozygota$/, '50% heterozygous'],
   [/Zygotyczność \(z opisu\):/g, 'Zygosity (from the report):'],
   [/Laboratorium opisuje:/g, 'The laboratory reports:'],
   [/położenie:/g, 'position:'], [/zygotyczność\/pochodzenie:/g, 'zygosity/origin:'], [/materiał:/g, 'sample:'], [/klasyfikacja wg wyniku:/g, 'classification per report:'],

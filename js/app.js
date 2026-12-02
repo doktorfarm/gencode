@@ -10,16 +10,16 @@
  */
 
 import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=gencode13';
-import { renderPedigreeSVG } from './pedigree.js?v=gencode19';
+import { renderPedigreeSVG } from './pedigree.js?v=gencode20';
 import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=gencode29';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 import { installRoles } from './roles.js?v=10';
 import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=3';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=5';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=6';
 import { PROVINCES, fetchClinics } from './clinics.js?v=3';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=32';
+import { liveLookup, applyLiveData } from './live-lookup.js?v=33';
 import { readCaseFile, redactPersonalData } from './file-intake.js?v=5';
-import { requestReview, reviewAvailable } from './review.js?v=20';
+import { requestReview, reviewAvailable } from './review.js?v=21';
 import { redactImage } from './image-redact.js?v=4';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
@@ -1693,6 +1693,10 @@ class ClinicalGeneticsWorkspace {
         await translateCaseToEnglish(c, code);
         if (this.onCaseAnalyzed && !CASES_DATA[c.id]) this.onCaseAnalyzed(c); // save + re-render
         else this.renderActiveCase();
+        // show the result at once: switch the report to English (PL / EN switch in the top bar goes back)
+        this.setLanguage('en');
+        const head = document.getElementById('gc-evidence');
+        if (head) head.insertAdjacentHTML('afterbegin', '<div class="gc-ev-ok" role="status">✓ The report has been translated into English. Use PL / EN in the top bar to switch languages.</div>');
       } catch (err) {
         btn.disabled = false;
         btn.textContent = `${pl ? 'Tłumaczenie nie powiodło się' : 'Translation failed'} (${err.code || 'error'})`;
