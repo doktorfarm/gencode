@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022142';
-import { toEn } from './report-en.js?v=202612022142';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022152';
+import { toEn } from './report-en.js?v=202612022152';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -924,6 +924,13 @@ function addRelatives(c, sc, live) {
       kids: ['50% nosiciele; choroba tylko gdy partner też jest nosicielem', '50% carriers; disease only if the partner is also a carrier', 'Badanie nosicielstwa u partnera', 'Partner carrier testing']
     }
   }[sc];
+  if (sc === 'VUS' && p.phenotype === 'affected') {
+    // the proband is ill: close relatives need clinical screening for that disease whatever the variant shows
+    const scr = 'Ocena kliniczna (badania przesiewowe właściwe dla choroby probanta) niezależnie od wyniku genetycznego; badanie wariantu tylko przy objawach (segregacja)';
+    const scrEn = 'Clinical screening for the proband’s disease regardless of the genetic result; variant testing only if symptomatic (segregation)';
+    T.sibs = [T.sibs[0], T.sibs[1], scr, scrEn];
+    T.kids = [T.kids[0], T.kids[1], `${scr}; bez badań predykcyjnych u dzieci`, `${scrEn}; no predictive testing of children`];
+  }
   const setTexts = (m, t) => {
     if (!t) return;
     m.riskByScenario = { ...(m.riskByScenario || {}), pending: { risk: t[0], riskEn: t[1], actionPl: t[2], actionEn: t[3] } };
@@ -951,6 +958,10 @@ function addRelatives(c, sc, live) {
   setTexts(kid, T.kids);
 }
 
+// family history: "nagły zgon ojca w wieku 45 lat", "ojciec zmarł nagle", "śmierć matki"
+const DEAD_FATHER = /(?:(?:nagł\p{L}*\s+)?(?:zgon\p{L}*|śmier\p{L}*)\s+ojca|ojciec\s+(?:\p{L}+\s+){0,2}zmarł\p{L}*)[^.\n]{0,40}/iu;
+const DEAD_MOTHER = /(?:(?:nagł\p{L}*\s+)?(?:zgon\p{L}*|śmier\p{L}*)\s+matki|matka\s+(?:\p{L}+\s+){0,2}zmarł\p{L}*)[^.\n]{0,40}/iu;
+
 // the patient's own clinical picture (not the disease named in the lab's interpretation)
 const CLINICAL_HISTORY = /(?:objawy|wskazanie(?: do badania)?|wywiad|rozpoznanie kliniczne|u pacjent\p{L}* (?:stwierdzono|rozpoznano|występuj)|zachorował\p{L}*|leczon\p{L}* (?:z powodu|na)|po (?:mastektomii|operacji|leczeniu))\s*[:\-]?/iu;
 
@@ -977,6 +988,7 @@ function rewriteForScenario(c, live, opts = {}) {
   // "healthy / no symptoms / carrier screening" — a disease named for a relative ("mukowiscydoza u kuzyna") does not undo it,
   // only the patient's own illness or a list of symptoms does
   const healthy = /\bzdrow|bez objaw|nosicielstw/.test(raw) && !/objawy\s*:|\b(?:jest|będąc\p{L}*)\s+chor|\bchoruje\b|\bchor[aey]\s+na\b|u\s+(?:pacjent\p{L}*|osoby badanej)\s+(?:stwierdzono|rozpoznano)/u.test(raw);
+  const probAff = !healthy && CLINICAL_HISTORY.test(raw);
   const P = {}; // patient texts
   const F = {}; // family plan: parents, sibs, proband
   let counsel = '';
@@ -992,8 +1004,8 @@ function rewriteForScenario(c, live, opts = {}) {
     case 'VUS':
       P.summary = `Wykryto zmianę w genie ${gene} (${whatPatient}), którą laboratorium oceniło jako zmianę o niepewnym znaczeniu. Dziś nie wiadomo, czy ma ona związek z chorobą — taki wynik ani nie potwierdza, ani nie wyklucza genetycznej przyczyny objawów. Znaczenie wyniku omówi lekarz genetyk.`;
       P.heredity = 'Zmianę można przekazać dziecku (1 na 2), ale dopóki jej znaczenie jest niepewne, nie wiadomo, czy wiąże się z ryzykiem choroby. Dlatego nie wylicza się na jej podstawie ryzyka dla krewnych.';
-      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — opieka nad Tobą opiera się na objawach i wywiadzie, nie na tej zmianie.', 'Krok 2: Krewni z objawami mogą zostać zaproszeni do badania tej zmiany — pomaga to ustalić jej znaczenie (badanie segregacji).', 'Krok 3: Krewnych bez objawów nie bada się w kierunku tej zmiany; o ich badaniach kontrolnych decyduje lekarz na podstawie wywiadu rodzinnego.', 'Krok 4: Ocena zmiany może się zmienić wraz z nowymi danymi — warto co kilka lat zapytać laboratorium lub poradnię o ponowną interpretację.'];
-      F.parents = { test: `Badanie ${what} tylko jako badanie segregacji, w porozumieniu z lekarzem genetykiem (pomaga ocenić znaczenie wariantu)`, risk: 'Nie dotyczy — znaczenie wariantu niepewne' };
+      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — opieka nad Tobą opiera się na objawach i wywiadzie, nie na tej zmianie.', 'Krok 2: Krewni z objawami mogą zostać zaproszeni do badania tej zmiany — pomaga to ustalić jej znaczenie (badanie segregacji).', probAff ? 'Krok 3: Ponieważ masz objawy choroby, bliscy krewni (rodzeństwo, dzieci) mogą potrzebować badań kontrolnych niezależnie od tej zmiany — zaleci je lekarz. W kierunku samej zmiany nie bada się krewnych bez objawów.' : 'Krok 3: Krewnych bez objawów nie bada się w kierunku tej zmiany; o ich badaniach kontrolnych decyduje lekarz na podstawie wywiadu rodzinnego.', 'Krok 4: Ocena zmiany może się zmienić wraz z nowymi danymi — warto co kilka lat zapytać laboratorium lub poradnię o ponowną interpretację.'];
+      F.parents = { test: `Badanie ${what} u rodziców (pochodzenie wariantu, segregacja z chorobą) — w porozumieniu z lekarzem genetykiem; pomaga ocenić znaczenie wariantu`, risk: 'Nie dotyczy — znaczenie wariantu niepewne' };
       F.proband = { phenotype: healthy ? 'unaffected' : CLINICAL_HISTORY.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; opieka wg obrazu klinicznego (nie na podstawie VUS); ponowna interpretacja wariantu w przyszłości' };
       counsel = 'VUS: wynik nie służy do decyzji klinicznych ani do badań predykcyjnych u krewnych. Badanie segregacji tylko u krewnych z objawami; ponowna interpretacja co kilka lat; opieka nad probantem i przesiew kliniczny w rodzinie wg fenotypu i wywiadu.';
       break;
@@ -1052,7 +1064,7 @@ function rewriteForScenario(c, live, opts = {}) {
       break;
     case 'CNV_AD':
       P.summary = `Wykryto ubytek fragmentu chromosomu${/\d+[pq][\d.]+/.test(c.cnvLabel || '') ? ` (region ${(c.cnvLabel.match(/\d+[pq][\d.]+/) || [''])[0]})` : ''}. Ten region jest opisany przez ekspertów ClinGen jako ważny dla zdrowia, gdy brakuje jednej jego kopii. Może to tłumaczyć objawy — szczegóły omówi lekarz genetyk.`;
-      P.heredity = 'Taka zmiana często powstaje po raz pierwszy u dziecka (nie jest dziedziczona), ale czasem przekazuje ją jeden z rodziców. Osoba z tą zmianą ma 1 na 2 (50%) szans, że przekaże ją swojemu dziecku.';
+      P.heredity = 'Taka zmiana często powstaje po raz pierwszy u dziecka (nie jest dziedziczona), ale czasem przekazuje ją jeden z rodziców. Osoba z tą zmianą ma 1 na 2 (50%) szans, że przekaże ją swojemu dziecku. Objawy u osób z tą samą zmianą mogą się bardzo różnić — od łagodnych do poważnych; ryzyko dla rodzeństwa zależy od wyniku badania rodziców.';
       P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — zaplanuje dalsze badania i opiekę specjalistów.', 'Krok 2: Badanie rodziców (MLPA, FISH lub mikromacierz) pokaże, czy zmiana jest dziedziczona, czy powstała po raz pierwszy.', 'Krok 3: Od wyniku badania rodziców zależy ryzyko dla rodzeństwa i kolejnych dzieci.'];
       F.parents = { test: 'Badanie rodziców (MLPA / FISH / mikromacierz) — czy CNV jest dziedziczona, czy de novo', risk: 'Najczęściej de novo — do ustalenia' };
       F.proband = { phenotype: /wada|objaw|opóźn|chor|tetralog/.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne i opieka specjalistów zgodnie z zespołem' };
@@ -1084,8 +1096,8 @@ function rewriteForScenario(c, live, opts = {}) {
       case 'VUS':
         E.summary = `A change was found in the ${gene} gene (${whatEn}), which the laboratory classified as a change of uncertain significance. Today it is not known whether it is linked to disease — such a result neither confirms nor rules out a genetic cause of symptoms. A clinical geneticist will discuss what it means.`;
         E.heredity = 'The change can be passed on to a child (1 in 2), but while its significance is uncertain it is not known whether it carries any risk of disease. For this reason no risk for relatives is calculated from it.';
-        E.steps = ['Step 1: Discuss the result with a clinical geneticist — your care is based on your symptoms and history, not on this change.', 'Step 2: Relatives with symptoms may be invited to be tested for this change — this helps to establish its significance (segregation study).', 'Step 3: Relatives without symptoms are not tested for this change; the doctor decides on their check-ups based on the family history.', 'Step 4: The assessment of the change may change with new data — it is worth asking the laboratory or clinic for a re-interpretation every few years.'];
-        FE.parents = { test: `Testing for ${what} only as a segregation study, agreed with the clinical geneticist (helps to assess the variant)`, risk: 'Not applicable — significance uncertain' };
+        E.steps = ['Step 1: Discuss the result with a clinical geneticist — your care is based on your symptoms and history, not on this change.', 'Step 2: Relatives with symptoms may be invited to be tested for this change — this helps to establish its significance (segregation study).', probAff ? 'Step 3: Because you have symptoms of the disease, close relatives (brothers, sisters, children) may need check-ups regardless of this change — the doctor will advise them. Relatives without symptoms are not tested for the change itself.' : 'Step 3: Relatives without symptoms are not tested for this change; the doctor decides on their check-ups based on the family history.', 'Step 4: The assessment of the change may change with new data — it is worth asking the laboratory or clinic for a re-interpretation every few years.'];
+        FE.parents = { test: `Testing the parents for ${what} (origin of the variant, segregation with the disease) — agreed with the clinical geneticist; helps to assess the variant`, risk: 'Not applicable — significance uncertain' };
         FE.proband = { test: 'Genetic counselling; care based on the clinical picture (not on the VUS); re-interpretation of the variant in the future' };
         counselEn = 'VUS: the result is not used for clinical decisions or predictive testing of relatives. Segregation testing only in affected relatives; re-interpretation every few years; care of the proband and clinical screening of the family by phenotype and history.';
         break;
@@ -1137,7 +1149,7 @@ function rewriteForScenario(c, live, opts = {}) {
       }
       case 'CNV_AD':
         E.summary = `A missing piece of a chromosome was found${/\d+[pq][\d.]+/.test(c.cnvLabel || '') ? ` (region ${(c.cnvLabel.match(/\d+[pq][\d.]+/) || [''])[0]})` : ''}. ClinGen experts describe this region as important for health when one copy is missing. It may explain the symptoms — a clinical geneticist will discuss the details.`;
-        E.heredity = 'Such a change often arises for the first time in a child (it is not inherited), but sometimes one parent passes it on. A person with this change has a 1 in 2 (50%) chance of passing it on to each child.';
+        E.heredity = 'Such a change often arises for the first time in a child (it is not inherited), but sometimes one parent passes it on. A person with this change has a 1 in 2 (50%) chance of passing it on to each child. Symptoms in people with the same change can vary a lot, from mild to severe; the risk for brothers and sisters depends on the parents’ result.';
         E.steps = ['Step 1: Discuss the result with a clinical geneticist — they will plan further tests and specialist care.', 'Step 2: Testing the parents (MLPA, FISH or microarray) will show whether the change is inherited or arose for the first time.', 'Step 3: The risk for brothers, sisters and further children depends on the parents’ result.'];
         FE.parents = { test: 'Parental testing (MLPA / FISH / microarray) — inherited or de novo CNV', risk: 'Most often de novo — to be determined' };
         FE.proband = { test: 'Genetic counselling and specialist care for the syndrome' };
@@ -1186,9 +1198,24 @@ function rewriteForScenario(c, live, opts = {}) {
       pr.summary.pl = `${pr.summary.pl} ${PAT} tę zmianę jako ${TIER_PL[lab].split(' (')[0]}, a w międzynarodowej bazie danych ClinVar jest ona opisana jako ${TIER_PL[cv].split(' (')[0]}. Lekarz genetyk wyjaśni tę różnicę, w razie potrzeby razem z laboratorium.`;
       pr.summary.en = `${pr.summary.en || ''} Note: the laboratory classified this change as ${TIER_EN[lab].split(' (')[0]}, while the international ClinVar database lists it as ${TIER_EN[cv].split(' (')[0]}. A clinical geneticist will explain the difference, together with the laboratory if needed.`;
       c.classificationDiscordance = { lab, clinvar: cv, stars: x0.clinvar.stars };
+      if (sc === 'VUS' && Array.isArray(pr.simpleSteps?.pl)) {
+        // the re-assessment is needed now, not "in a few years"; the advice holds until then
+        pr.simpleSteps.pl = pr.simpleSteps.pl.map((t) => (/^Krok 4:/.test(t) ? 'Krok 4: Ponieważ w bazie ClinVar ta zmiana jest opisana inaczej, lekarz może już teraz poprosić laboratorium o ponowną ocenę — od niej mogą zależeć zalecenia dla Ciebie i krewnych. Powyższe kroki obowiązują do tego czasu.' : t));
+        if (Array.isArray(pr.simpleSteps.en)) pr.simpleSteps.en = pr.simpleSteps.en.map((t) => (/^Step 4:/.test(t) ? 'Step 4: Because the ClinVar database describes this change differently, the doctor may ask the laboratory for a re-assessment now — the advice for you and your relatives may depend on it. The steps above apply until then.' : t));
+        const rc = (c.q2Analysis?.cards || []).find((x) => /ryzyk|penetracja|dziedzicz/i.test(`${x.tag?.pl || ''} ${x.title?.pl || ''}`));
+        if (rc?.points?.pl?.[0] && !/Do czasu ponownej oceny/.test(rc.points.pl[0])) {
+          rc.points.pl[0] += ' Do czasu ponownej oceny wariantu przez laboratorium (rozbieżność z ClinVar) — po zmianie klasy zalecenia dla rodziny mogą się zmienić.';
+          if (rc.points.en?.[0]) rc.points.en[0] += ' Until the laboratory re-assesses the variant (discrepancy with ClinVar) — if the class changes, the family advice may change.';
+        }
+      }
     } else delete c.classificationDiscordance;
   }
-  const riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyk|penetracja|dziedzicz/i.test(`${x.tag?.pl || ''} ${x.title?.pl || ''}`));
+  let riskCard = (c.q2Analysis?.cards || []).find((x) => /ryzyk|penetracja|dziedzicz/i.test(`${x.tag?.pl || ''} ${x.title?.pl || ''}`));
+  // the AI may not write a risk card: the rules' family-risk explanation then gets its own card instead of being lost
+  if (!riskCard && counsel && c.q2Analysis) {
+    riskCard = { tag: both('Ryzyko dla rodziny', 'Family risk'), title: both('Dziedziczenie i ryzyko dla rodziny', 'Inheritance and family risk') };
+    (c.q2Analysis.cards = Array.isArray(c.q2Analysis.cards) ? c.q2Analysis.cards : []).push(riskCard);
+  }
   if (riskCard && counsel) riskCard.points = { pl: [counsel], en: [counselEn || counsel] };
   for (const m of c.pedigreeMembers || []) {
     if (isParent(m, c) && F.parents) {
@@ -1212,6 +1239,20 @@ function rewriteForScenario(c, live, opts = {}) {
           : both(`Wariant potwierdzony w badaniu${geno[0] ? ` (${geno[0]})` : ''} — objawy do oceny klinicznej`, `Variant confirmed by testing${geno[1] ? ` (${geno[1]})` : ''} — symptoms to be assessed clinically`);
       }
     }
+  }
+  // a parent who died (family history in the report): not available for testing, marked in the pedigree
+  for (const [who, re, sexes] of [['father', DEAD_FATHER, ['M']], ['mother', DEAD_MOTHER, ['F']]]) {
+    const hit = String(c.rawText?.pl || '').match(re);
+    if (!hit) continue;
+    const m = (c.pedigreeMembers || []).find((x) => isParent(x, c) && (new RegExp(who === 'father' ? 'ojciec|father' : 'matka|mother', 'i').test(`${x.name?.pl || ''} ${x.name?.en || ''}`) || sexes.includes(x.sex)));
+    if (!m) continue;
+    const age = hit[0].match(/w wieku (\d{1,3})/)?.[1];
+    const sudden = /nagł/i.test(hit[0]);
+    const f = who === 'father';
+    m.deceased = true;
+    m.condition = both(`${f ? 'Zmarły' : 'Zmarła'}${sudden ? ' — nagły zgon' : ''}${age ? ` w wieku ${age} lat` : ''} (wg wywiadu)`, `Deceased${sudden ? ' — sudden death' : ''}${age ? ` at age ${age}` : ''} (family history)`);
+    m.testMethod = both('Badanie bezpośrednio niemożliwe — ewentualnie zachowany materiał (DNA, tkanka) i dokumentacja medyczna, do ustalenia z lekarzem genetykiem', 'Direct testing not possible — stored material (DNA, tissue) and medical records if available, to be agreed with the clinical geneticist');
+    if (m.riskByScenario?.pending) { m.riskByScenario.pending.risk = 'Nie dotyczy (zmarły/a)'; m.riskByScenario.pending.riskEn = 'Not applicable (deceased)'; }
   }
   // siblings and children of the proband: one entry each in the family plan, with the risk for THIS inheritance
   addRelatives(c, sc, live);

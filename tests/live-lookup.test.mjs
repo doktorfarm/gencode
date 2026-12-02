@@ -163,10 +163,23 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     });
     assert.match(riskCardText(c) + JSON.stringify(c.q2Analysis.cards), /odsłonić chorobę recesywną[^"]*GP1BB/);
   });
+  test('karta ryzyka dla rodziny dodana, gdy AI jej nie napisało (przypadek AI bez karty o ryzyku)', () => {
+    const base = offline('Gen PTEN c.955_958del, heterozygota. Klasyfikacja: wariant patogenny (klasa 5).');
+    base.analysisSource = 'ai';
+    base.q2Analysis.cards = [{ tag: { pl: 'Analiza molekularna' }, title: { pl: 'Metoda' }, points: { pl: ['NGS'] } }];
+    const c = applyLiveData(base, small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
+    const rc = c.q2Analysis.cards.find((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || ''));
+    assert.ok(rc, 'dodana karta');
+    assert.match(rc.points.pl[0], /^AD: dzieci i rodzeństwo nosiciela mają 50%/);
+    assert.equal(c.q2Analysis.cards.filter((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || '')).length, 1);
+    applyLiveData(c, small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
+    assert.equal(c.q2Analysis.cards.filter((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || '')).length, 1, 'bez duplikatu przy ponownym sprawdzeniu');
+  });
   test('labLines (recenzja): wskazanie, materiał, metoda, klasyfikacja — bez innych linii', async () => {
     const { labLines } = await import(`${ROOT}/js/review.js`);
     const r = labLines('WYNIK\nWskazanie: dziecko 2 lata, tetralogia Fallota.\nMateriał: krew obwodowa. Metoda: mikromacierz SNP.\nWynik: arr 22q11.21x1\nKlasyfikacja: zmiana patogenna.\nUwagi: brak');
     assert.deepEqual(Object.keys(r).sort(), ['classification', 'indication', 'material', 'method']);
+    assert.match(labLines('Zalecenie laboratorium: badanie segregacji.').recommendation, /segregacji/);
     assert.equal(r.material, 'Materiał: krew obwodowa.');
     assert.equal(labLines('Wynik: c.1A>G'), null);
   });
@@ -383,7 +396,9 @@ describe('VUS, rozbieżność z ClinVar, osoba zdrowa', () => {
     assert.equal(c.scenario, 'VUS');
     const kids = c.pedigreeMembers.find((m) => m.role === 'children');
     assert.match(kids.riskByScenario.pending.risk, /Nie dotyczy/);
-    assert.match(kids.testMethod.pl, /Bez badań predykcyjnych/);
+    assert.match(kids.testMethod.pl, /bez badań predykcyjnych/i);
+    assert.match(kids.testMethod.pl, /niezależnie od wyniku genetycznego/, 'chory probant: przesiew kliniczny krewnych');
+    assert.match(c.patientReport.simpleSteps.pl.join(' '), /Ponieważ masz objawy choroby/);
     assert.doesNotMatch(c.patientReport.hereditaryExplanation.pl, /każde dziecko osoby ze zmianą ma 1 na 2/);
     assert.equal(c.dashboardTelemetry.cond2.val, '—');
   });
@@ -396,6 +411,7 @@ describe('VUS, rozbieżność z ClinVar, osoba zdrowa', () => {
     const c = applyLiveData(offline(vusText), live());
     assert.match(c.q2Analysis.verdictBanner.pl, /Rozbieżność klasyfikacji: laboratorium — o niepewnym znaczeniu \(VUS\); ClinVar — Pathogenic\/Likely pathogenic \(★★\)/);
     assert.match(c.patientReport.summary.pl, /ClinVar jest ona opisana jako patogenny/);
+    assert.match(c.patientReport.simpleSteps.pl.join(' '), /już teraz poprosić laboratorium o ponowną ocenę/);
     applyLiveData(c, live());
     assert.equal((c.q2Analysis.verdictBanner.pl.match(/Rozbieżność klasyfikacji/g) || []).length, 1);
     assert.equal((c.patientReport.summary.pl.match(/Uwaga: laboratorium oceniło/g) || []).length, 1);
@@ -404,6 +420,14 @@ describe('VUS, rozbieżność z ClinVar, osoba zdrowa', () => {
     const c = applyLiveData(offline('Gen PTEN c.955_958del, heterozygota. Klasyfikacja: wariant patogenny (klasa 5).'), small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
     assert.doesNotMatch(c.q2Analysis?.verdictBanner?.pl || '', /Rozbieżność/);
     assert.equal(c.classificationDiscordance, undefined);
+  });
+  test('wywiad „nagły zgon ojca w wieku 45 lat” → ojciec zmarły, bez zwykłego badania', () => {
+    const c = applyLiveData(offline(vusText.replace('u osoby badanej.', 'u osoby badanej, w rodzinie nagły zgon ojca w wieku 45 lat.')), small('MYH7', 'c.2389G>A', '14', null, { omim: omim('MYH7', MYH7) }));
+    const dad = c.pedigreeMembers.find((m) => m.sex === 'M' && !m.proband && /^II-/.test(m.id)) || c.pedigreeMembers.find((m) => /ojciec/i.test(m.name?.pl || ''));
+    assert.ok(dad, 'jest ojciec w rodowodzie');
+    assert.equal(dad.deceased, true);
+    assert.match(dad.condition.pl, /Zmarły — nagły zgon w wieku 45 lat/);
+    assert.match(dad.testMethod.pl, /zachowany materiał/);
   });
   test('nosiciel „zdrowy, bez objawów” z mukowiscydozą u kuzyna → probant bez objawów (nie „unknown”)', () => {
     const c = applyLiveData(offline('Badanie nosicielstwa; osoba badana zdrowa, bez objawów; w rodzinie partnera mukowiscydoza u kuzyna. CFTR c.1521_1523del, heterozygota.'), small('CFTR', 'c.1521_1523del', '7', ['Cystic fibrosis'], { omim: omim('CFTR', [['219700', 'Cystic fibrosis', 'Autosomal recessive']]) }));

@@ -1,18 +1,18 @@
 /**
  * GenCode® — independent review of the report by Claude Opus 5.5 (through the GenCode worker, key stays server-side).
- * Sends ONLY: database facts + the texts of the report + four kinds of lines from the anonymised lab text (indication,
- * material, method, classification — so the reviewer does not take the referral's clinical picture for an AI invention).
+ * Sends ONLY: database facts + the texts of the report + a few kinds of lines from the anonymised lab text (indication,
+ * material, method, classification, the lab's recommendation and interpretation — so the reviewer does not take the referral's clinical picture for an AI invention).
  * No file, no personal data fields; the lines go through the personal-data removal again.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612022142';
-import { proxyState } from './live-lookup.js?v=202612022142';
-import { redactPersonalData } from './file-intake.js?v=202612022142';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612022152';
+import { proxyState } from './live-lookup.js?v=202612022152';
+import { redactPersonalData } from './file-intake.js?v=202612022152';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
 
-const LAB_LINES = { indication: /^\s*(?:wskazani\p{L}*|objawy|wywiad|rozpoznanie kliniczne|indication)(?=[\s:.(]|$)/iu, material: /^\s*(?:materiał|material|próbka)(?=[\s:.(]|$)/iu, method: /^\s*(?:metod\p{L}*|method)(?=[\s:.(]|$)/iu, classification: /^\s*(?:klasyfikacja|classification)(?=[\s:.(]|$)/iu };
+const LAB_LINES = { indication: /^\s*(?:wskazani\p{L}*|objawy|wywiad|rozpoznanie kliniczne|indication)(?=[\s:.(]|$)/iu, material: /^\s*(?:materiał|material|próbka)(?=[\s:.(]|$)/iu, method: /^\s*(?:metod\p{L}*|method)(?=[\s:.(]|$)/iu, classification: /^\s*(?:klasyfikacja|classification)(?=[\s:.(]|$)/iu, recommendation: /^\s*(?:zaleceni\p{L}*|zalecane|recommendation)(?=[\s:.(]|$)/iu, interpretation: /^\s*(?:interpretacja|interpretation)(?=[\s:.(]|$)/iu };
 /** Lines of the laboratory report that state the indication, material, method and class (null when none). */
 export function labLines(text) {
   const out = {};
@@ -86,7 +86,7 @@ function buildReport(c) {
       steps: (pr.simpleSteps?.pl || []).slice(0, 6).map((t) => cut(t, 400))
     },
     // "status" is the clinical picture (symptoms), not the genotype; the proband's genotype comes from the laboratory report
-    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), proband: m.proband ? true : undefined, genotype: m.proband ? 'wariant potwierdzony w badaniu (wg wyniku)' : undefined, symptoms: m.phenotype, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 80) }))
+    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), proband: m.proband ? true : undefined, genotype: m.proband ? 'wariant potwierdzony w badaniu (wg wyniku)' : undefined, symptoms: m.phenotype, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 200) }))
   };
 }
 
