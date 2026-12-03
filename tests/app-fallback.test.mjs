@@ -55,7 +55,7 @@ async function runWith(app, handler) {
   }
 }
 
-const RECOVERABLE = ['upstream', 'bad_output', 'truncated', 'empty_output', 'blocked', 'busy', 'network', 'limit', 'overloaded', 'timeout'];
+const RECOVERABLE = ['upstream', 'no_credits', 'bad_output', 'truncated', 'empty_output', 'blocked', 'busy', 'network', 'limit', 'overloaded', 'timeout'];
 
 describe('plan awaryjny: AI zawodzi z przyczyn niezależnych od użytkownika → analiza lokalna + bazy', () => {
   const respFor = (code) => {
@@ -75,7 +75,7 @@ describe('plan awaryjny: AI zawodzi z przyczyn niezależnych od użytkownika →
       const c = app.loaded[0];
       assert.equal(c.aiFallback, code);
       assert.equal(c.analysisSource, 'offline');
-      assert.match(c.integrityAndProvenance.uncertaintyNote.pl, new RegExp(`^Silnik AI nie odpowiedział poprawnie \\(${code}\\)`));
+      assert.match(c.integrityAndProvenance.uncertaintyNote.pl, code === 'no_credits' ? /^Konto Gemini nie ma środków/ : new RegExp(`^Silnik AI nie odpowiedział poprawnie \\(${code}\\)`));
       assert.equal(c.variant.gene, 'BRCA1');
       assert.equal(app.liveCalls.length, 1);
       assert.equal(els['gc-case-error'].hidden, true, 'bez komunikatu błędu');

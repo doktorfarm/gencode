@@ -181,6 +181,12 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     applyLiveData(c, small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
     assert.equal(c.q2Analysis.cards.filter((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || '')).length, 1, 'bez duplikatu przy ponownym sprawdzeniu');
   });
+  test('analiza offline: dziedziczenie z bazy nie jest już opisane jako „wywnioskowane z tekstu” (recenzja Opus)', () => {
+    const c = applyLiveData(offline('Gen PTEN c.388C>T p.(Arg130Ter), heterozygota. Klasyfikacja: wariant patogenny (klasa 5).'), small('PTEN', 'c.388C>T', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
+    assert.doesNotMatch(c.q2Analysis.verdictBanner.pl, /wywnioskowany z tekstu/);
+    assert.match(c.q2Analysis.verdictBanner.pl, /Model dziedziczenia \(wg (OMIM|ClinGen)\)/);
+    assert.doesNotMatch(JSON.stringify(c), /50% risk for first-degree|children and siblings of a carrier|Sanger \/ MLPA \/ karyotype/);
+  });
   test('analiza offline: klasyfikacja z wyniku laboratorium zamiast „Niesklasyfikowany”', () => {
     assert.equal(offline('Delecja 22q11.21. Klasyfikacja: zmiana patogenna.').variant.classification.pl, 'zmiana patogenna (wg laboratorium)');
     assert.match(offline('Gen PTEN c.955_958del.').variant.classification.pl, /^Niesklasyfikowany/);

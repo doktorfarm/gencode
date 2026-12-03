@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612031724';
-import { toEn } from './report-en.js?v=202612031724';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612031742';
+import { toEn } from './report-en.js?v=202612031742';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1049,7 +1049,7 @@ function rewriteForScenario(c, live, opts = {}) {
     case 'AD':
       P.summary = `Wykryto zmianę w genie ${gene} (${whatPatient})${cvPl ? `, opisywaną w bazach danych jako ${cvPl}` : ''}. Taka zmiana może zwiększać ryzyko choroby związanej ${withGene} — nie oznacza, że choroba na pewno wystąpi. Znaczenie dla Ciebie omówi lekarz genetyk.`;
       P.heredity = 'To dziedziczenie dominujące: każde dziecko osoby ze zmianą ma 1 na 2 (50%) szans, że ją odziedziczy. Zmiana mogła zostać przekazana przez jednego z rodziców albo powstać po raz pierwszy u Ciebie.';
-      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — ustali z Tobą plan opieki i ewentualnych badań kontrolnych.', 'Krok 2: Krewni pierwszego stopnia (rodzice, rodzeństwo, dzieci) mogą wykonać badanie tej konkretnej zmiany.', 'Krok 3: U dzieci badania wykonuje się zwykle dopiero wtedy, gdy wynik zmieniałby opiekę medyczną w dzieciństwie — zdecyduje o tym lekarz genetyk.'];
+      P.steps = ['Krok 1: Omów wynik z lekarzem genetykiem — ustali z Tobą plan opieki i ewentualnych badań kontrolnych.', 'Krok 2: Najpierw zwykle bada się rodziców w kierunku tej konkretnej zmiany; rodzeństwo i dzieci mogą wykonać badanie po poradnictwie genetycznym.', 'Krok 3: U dzieci badania wykonuje się zwykle dopiero wtedy, gdy wynik zmieniałby opiekę medyczną w dzieciństwie — zdecyduje o tym lekarz genetyk.'];
       F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (lub czy powstała de novo)`, risk: 'Jedno z rodziców może być nosicielem (lub de novo)' };
       // "affected" only when the text describes the patient's own symptoms or history — a lab report naming the disease is not enough
       F.proband = { phenotype: healthy ? 'unaffected' : CLINICAL_HISTORY.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; plan opieki wg zaleceń dla tego genu' };
@@ -1137,10 +1137,10 @@ function rewriteForScenario(c, live, opts = {}) {
       case 'AD': {
         E.summary = `A change was found in the ${gene} gene (${whatEn})${asDb}. Such a change may increase the risk of the disease linked to ${withGeneEn} — it does not mean that the disease will certainly develop. A clinical geneticist will discuss what it means for you.`;
         E.heredity = 'This is dominant inheritance: each child of a person with the change has a 1 in 2 (50%) chance of inheriting it. The change may have been passed on by one parent or may have arisen for the first time in you.';
-        E.steps = ['Step 1: Discuss the result with a clinical geneticist — together you will plan care and any check-ups.', 'Step 2: First-degree relatives (parents, brothers and sisters, children) can be tested for this specific change.', 'Step 3: Children are usually tested only when the result would change their medical care in childhood — the clinical geneticist will decide.'];
+        E.steps = ['Step 1: Discuss the result with a clinical geneticist — together you will plan care and any check-ups.', 'Step 2: Usually the parents are tested first for this specific change; brothers and sisters and children can be tested after genetic counselling.', 'Step 3: Children are usually tested only when the result would change their medical care in childhood — the clinical geneticist will decide.'];
         FE.parents = { test: `Targeted test for ${what} — which parent it came from (or whether it arose de novo)`, risk: 'One parent may be a carrier (or de novo)' };
         FE.proband = { test: 'Genetic counselling; care plan per the recommendations for this gene' };
-        counselEn = 'AD: children and siblings of a carrier have a 50% risk of inheriting the change; unaffected parents may reflect incomplete penetrance or a de novo change; predictive testing of minors only for childhood-onset conditions with possible intervention.';
+        counselEn = 'AD: each child of a carrier has a 50% risk of inheriting the change. The risk for siblings depends on the parents\' results: 50% if one parent carries the change; low if neither does (de novo), with a germline mosaicism caveat. No symptoms in a parent do not exclude carrier status (incomplete penetrance, variable expression). Testing of minors is decided by the clinical geneticist according to current recommendations for this gene.';
         const arOther = (c.scienceAnalysis?.clingen?.genes?.[gene]?.validity || []).find((x) => x.valid && x.moi === 'AR');
         if (arOther) {
           E.heredity += ` The same gene, when both copies are changed (one from each parent), causes a different, rare disease (${arOther.d}) — this matters for family planning if your partner also has a change in this gene.`;
@@ -1359,6 +1359,13 @@ function refreshReportTexts(c, live, geneBefore) {
   if (obs?.pl) {
     obs.pl = tidy(obs.pl);
     if (zyg && !/nieustal/.test(zyg) && !obs.pl.includes(zyg)) obs.pl = `${obs.pl} Zygotyczność (z opisu): ${zyg}.`;
+  }
+  // the inheritance now comes from a database: the offline banner must not still call it "inferred from the text"
+  const vb = c.q2Analysis?.verdictBanner;
+  const dbSrc = c.inheritanceSource === 'clingen' ? 'ClinGen' : /^omim/.test(c.inheritanceSource || '') ? 'OMIM' : '';
+  if (vb && dbSrc) {
+    if (vb.pl) vb.pl = vb.pl.replace('Model dziedziczenia (wywnioskowany z tekstu, do weryfikacji):', `Model dziedziczenia (wg ${dbSrc}):`);
+    if (vb.en) vb.en = vb.en.replace('Inheritance (inferred from text, to verify):', `Inheritance (per ${dbSrc}):`);
   }
   if (c.q2Analysis?.verdictBanner?.pl) c.q2Analysis.verdictBanner.pl = tidy(c.q2Analysis.verdictBanner.pl);
   if (c.title?.pl) c.title.pl = tidy(c.title.pl);

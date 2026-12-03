@@ -9,23 +9,23 @@
  * - Clearly separates Observed Findings vs. Inferred Interpretations, Pathogenicity vs. Diagnosis, and Uncertainty
  */
 
-import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612031724';
-import { renderPedigreeSVG } from './pedigree.js?v=202612031724';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031724';
+import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612031742';
+import { renderPedigreeSVG } from './pedigree.js?v=202612031742';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031742';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=202612031724';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612031724';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612031724';
-import { renderClinicPlan, resetPubs } from './clinician-panels.js?v=202612031724';
-import { initCaseTabs, renderCaseTabs } from './case-tabs.js?v=202612031724';
-import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612031724';
-import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612031724';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612031724';
-import { requestReview, reviewAvailable, requestRevision, applyRevision, reviseAvailable } from './review.js?v=202612031724';
-import { redactImage } from './image-redact.js?v=202612031724';
-import { UI_TRANSLATIONS } from './ui-text.js?v=202612031724';
-import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612031724';
-import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612031724';
+import { installRoles } from './roles.js?v=202612031742';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612031742';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612031742';
+import { renderClinicPlan, resetPubs } from './clinician-panels.js?v=202612031742';
+import { initCaseTabs, renderCaseTabs } from './case-tabs.js?v=202612031742';
+import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612031742';
+import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612031742';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612031742';
+import { requestReview, reviewAvailable, requestRevision, applyRevision, reviseAvailable } from './review.js?v=202612031742';
+import { redactImage } from './image-redact.js?v=202612031742';
+import { UI_TRANSLATIONS } from './ui-text.js?v=202612031742';
+import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612031742';
+import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612031742';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 // release tag of this app build (the ?v= of app.js) — written into each case's "metryczka"
@@ -648,7 +648,7 @@ class ClinicalGeneticsWorkspace {
       } catch (aiErr) {
         // AI failed for a reason that is not the user's (bad answer, overload, network, daily limit):
         // when there is text, still give a report — local rules + the live database check.
-        const recoverable = aiErr instanceof AiProxyError && ['upstream', 'bad_output', 'truncated', 'empty_output', 'blocked', 'busy', 'network', 'limit', 'overloaded', 'timeout'].includes(aiErr.code);
+        const recoverable = aiErr instanceof AiProxyError && ['upstream', 'no_credits', 'bad_output', 'truncated', 'empty_output', 'blocked', 'busy', 'network', 'limit', 'overloaded', 'timeout'].includes(aiErr.code);
         if (!recoverable || !sourceText.trim()) throw aiErr;
         console.warn('GenCode AI failed, falling back to local analysis:', aiErr.code);
         aiFallback = aiErr.code;
@@ -684,8 +684,8 @@ class ClinicalGeneticsWorkspace {
         analyzedCase.aiFallback = aiFallback;
         const ip = (analyzedCase.integrityAndProvenance ||= {});
         const prev = ip.uncertaintyNote || {};
-        const plN = `Silnik AI nie odpowiedział poprawnie (${aiFallback}) — raport przygotowały reguły aplikacji i sprawdzenie baz na żywo, bez opisu AI.`;
-        const enN = `The AI engine did not answer correctly (${aiFallback}) — this report was prepared by the app's rules and the live database check, without the AI write-up.`;
+        const plN = aiFallback === 'no_credits' ? 'Konto Gemini nie ma środków (doładuj w Google AI Studio) — raport przygotowały reguły aplikacji i sprawdzenie baz na żywo, bez opisu AI.' : `Silnik AI nie odpowiedział poprawnie (${aiFallback}) — raport przygotowały reguły aplikacji i sprawdzenie baz na żywo, bez opisu AI.`;
+        const enN = aiFallback === 'no_credits' ? 'The Gemini account has no credits (top up in Google AI Studio) — this report was prepared by the app\'s rules and the live database check, without the AI write-up.' : `The AI engine did not answer correctly (${aiFallback}) — this report was prepared by the app's rules and the live database check, without the AI write-up.`;
         ip.uncertaintyNote = { pl: `${plN} ${prev.pl || ''}`.trim(), en: `${enN} ${prev.en || ''}`.trim() };
       }
       if (sourceText && !analyzedCase.rawText?.pl) analyzedCase.rawText = { pl: sourceText, en: sourceText };

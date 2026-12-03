@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=202612031724';
+import { AI_PROXY_URL } from './ai-config.js?v=202612031742';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 
@@ -547,7 +547,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
       ? "Sprzężone z chromosomem X (X-linked — 50% ryzyka dla synów nosicielki)"
       : isCytogenetic && !genes.length
         ? "Chromosomowe / Cytogenetyczne (ryzyko niezrównoważonych gamet)"
-        : "Autosomalne dominujące (AD — 50% ryzyka dla krewnych I stopnia)";
+        : "Autosomalne dominujące (AD — 50% dla każdego dziecka nosiciela)";
 
   const inheritanceEn = arGuess
     ? "Autosomal Recessive (AR — 25% recurrence risk for carrier couple)"
@@ -555,7 +555,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
       ? "X-Linked (50% risk for sons of a female carrier)"
       : isCytogenetic && !genes.length
         ? "Chromosomal / Cytogenetic (risk of unbalanced gametes)"
-        : "Autosomal Dominant (AD — 50% risk for first-degree relatives)";
+        : "Autosomal Dominant (AD — 50% for each child of a carrier)";
 
   return {
     id: "custom_" + Date.now(),
@@ -797,7 +797,7 @@ export function analyzeOfflineGeneralGenetics({ text }) {
             en: [
               isSomaticMentioned
                 ? "A variant identified in tumor tissue requires constitutional verification in peripheral blood leukocytes before initiating family cascade testing."
-                : "Confirming a constitutional variant in peripheral blood enables targeted testing (Sanger / MLPA / karyotype) in first-degree relatives.",
+                : `If the change is constitutional (present in blood), first-degree relatives can be offered targeted testing for this specific change (${cnvMatch ? "MLPA / qPCR / microarray" : karyotypeMatch && !genes.length ? "karyotype / FISH" : "Sanger sequencing"}).`,
               `Inheritance mechanism: ${inheritanceEn}.`
             ]
           }

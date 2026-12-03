@@ -160,7 +160,7 @@ export default {
       // Nothing was generated, so give the attempt back
       await env.USAGE?.put(codeKey, String(usedCode), ttl);
       await env.USAGE?.put(allKey, String(usedAll), ttl);
-      return json(502, { error: lastStatus === 503 || lastStatus === 429 ? 'busy' : 'upstream', status: lastStatus, remaining });
+      return json(502, { error: lastStatus === 402 ? 'no_credits' : lastStatus === 503 || lastStatus === 429 ? 'busy' : 'upstream', status: lastStatus, remaining });
     }
 
     // Re-emit as NDJSON: {"t":"…text…"} lines, then {"done":true,…} (or {"error":…})

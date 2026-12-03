@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612031724';
-import { escapeHtml } from './sanitize.js?v=202612031724';
-import { toEnWhole as toEn } from './report-en.js?v=202612031724';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031724';
-import { requestReview, reviewAvailable, undoRevision } from './review.js?v=202612031724';
+import { CASES_DATA } from '../data/cases.js?v=202612031742';
+import { escapeHtml } from './sanitize.js?v=202612031742';
+import { toEnWhole as toEn } from './report-en.js?v=202612031742';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031742';
+import { requestReview, reviewAvailable, undoRevision } from './review.js?v=202612031742';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -293,7 +293,7 @@ export function provenanceHtml(c, pl, revisionHtml = '') {
   const bad = (v) => `<span class="gc-meta-bad">✗</span> ${v}`;
   const na = (v) => `<span class="gc-meta-na">–</span> ${v}`;
   const GAP = { q2Analysis: pl ? 'uzasadnienie (Poziom 2)' : 'reasoning (Level 2)', pedigreeMembers: pl ? 'rodowód' : 'pedigree', patientReport: pl ? 'tekst dla pacjenta' : 'patient text' };
-  const FALLBACK = { upstream: pl ? 'błąd silnika AI' : 'AI engine error', bad_output: pl ? 'nieczytelna odpowiedź' : 'unreadable answer', truncated: pl ? 'ucięta odpowiedź' : 'cut-off answer', empty_output: pl ? 'pusta odpowiedź' : 'empty answer', busy: pl ? 'model przeciążony' : 'model overloaded', network: pl ? 'brak połączenia' : 'no connection', limit: pl ? 'limit dzienny' : 'daily limit', timeout: pl ? 'przekroczony czas' : 'timeout', blocked: pl ? 'odpowiedź zablokowana' : 'answer blocked' };
+  const FALLBACK = { no_credits: pl ? 'brak środków na koncie Gemini' : 'no Gemini credits', upstream: pl ? 'błąd silnika AI' : 'AI engine error', bad_output: pl ? 'nieczytelna odpowiedź' : 'unreadable answer', truncated: pl ? 'ucięta odpowiedź' : 'cut-off answer', empty_output: pl ? 'pusta odpowiedź' : 'empty answer', busy: pl ? 'model przeciążony' : 'model overloaded', network: pl ? 'brak połączenia' : 'no connection', limit: pl ? 'limit dzienny' : 'daily limit', timeout: pl ? 'przekroczony czas' : 'timeout', blocked: pl ? 'odpowiedź zablokowana' : 'answer blocked' };
   const rows = [];
   const add = (k, v) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
 
