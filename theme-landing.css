@@ -910,8 +910,8 @@ body.mydna-body #overview-pedestal-section { scroll-margin-top: 92px; }
    the patient-sheet link and "delete"; the title, the levels blurb and the variant tiles
    (all in the evidence card already) are not shown twice
    ===================================================================== */
-body.mydna-body:has(#gc-evidence:not([hidden])) #btn-share-patient,
-body.mydna-body:has(#gc-evidence:not([hidden])) #btn-print-report,
+body.mydna-body:has(#gc-evidence:not([hidden])) .audience-bar #btn-share-patient,
+body.mydna-body:has(#gc-evidence:not([hidden])) .audience-bar #btn-print-report,
 body.mydna-body:has(#gc-evidence:not([hidden])) #btn-live-check,
 body.mydna-body:has(#gc-evidence:not([hidden])) #btn-change-case,
 body.mydna-body:has(#gc-evidence:not([hidden])) #active-case-title,
@@ -924,3 +924,118 @@ body.mydna-body .audience-bar #active-case-badge {
   max-width: min(100%, 520px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle;
 }
 body.mydna-body .audience-bar .badge[hidden] { display: none !important; }
+
+/* =====================================================================
+   v7 — the case in tabs (clinician / research view; js/case-tabs.js)
+   ===================================================================== */
+.gc-case-tabs {
+  position: sticky; top: 76px; z-index: 35;
+  margin: 0 0 18px; padding: 10px 12px 8px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: saturate(160%) blur(12px); -webkit-backdrop-filter: saturate(160%) blur(12px);
+  border: 1px solid var(--border-subtle, #E6E3F5); border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(11, 18, 38, 0.07);
+}
+.gc-ct-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.gc-ct-case {
+  flex: 0 1 auto; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.78rem; font-weight: 700;
+  color: #0B1226; background: #F2EFFE; border-radius: 10px; padding: 6px 10px;
+}
+.gc-ct-tabs { flex: 1 1 auto; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.gc-ct-tabs::-webkit-scrollbar { display: none; }
+.gc-ct-tabs button {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px;
+  border: 0; background: transparent; cursor: pointer; white-space: nowrap;
+  padding: 8px 14px; border-radius: 999px; font: inherit; font-size: 0.88rem; font-weight: 600; color: #4B5168;
+}
+.gc-ct-tabs button:hover { background: #F2EFFE; color: #2E1F7A; }
+.gc-ct-tabs button.active { background: #6A3DFF; color: #fff; box-shadow: 0 4px 12px rgba(106, 61, 255, 0.28); }
+.gc-ct-tabs button:focus-visible { outline: 2px solid #6A3DFF; outline-offset: 2px; }
+.gc-ct-num {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  font-size: 0.72rem; font-weight: 700; background: rgba(11, 18, 38, 0.07);
+}
+.gc-ct-tabs button.active .gc-ct-num { background: rgba(255, 255, 255, 0.25); }
+.gc-ct-actions { flex: 0 0 auto; display: flex; gap: 6px; }
+.gc-ct-actions .btn-outline-pill { padding: 6px 12px !important; font-size: 0.78rem !important; }
+.gc-ct-hint { margin: 6px 4px 0; font-size: 0.82rem; color: var(--text-muted, #5B6178); }
+
+@media screen {
+  body.gc-tabbed:not([data-gc-tab="result"]) [data-gc-tab="result"],
+  body.gc-tabbed:not([data-gc-tab="family"]) [data-gc-tab="family"],
+  body.gc-tabbed:not([data-gc-tab="plan"]) [data-gc-tab="plan"],
+  body.gc-tabbed:not([data-gc-tab="lit"]) [data-gc-tab="lit"],
+  body.gc-tabbed:not([data-gc-tab="patient"]) [data-gc-tab="patient"],
+  body.gc-tabbed:not([data-gc-tab="details"]) [data-gc-tab="details"],
+  body.gc-tabbed .gc-level-banner,
+  body.gc-tabbed #level2-disclosure-bar,
+  body.gc-tabbed #level3-disclosure-bar,
+  body.gc-tabbed #gc-patient-divider,
+  body.gc-tabbed .audience-bar,
+  body.gc-tabbed .mydna-sidebar,
+  body.gc-tabbed .gc-ev-actions [data-ev="share"],
+  body.gc-tabbed .gc-ev-actions [data-ev="print"],
+  body.gc-tabbed .gc-ev-actions [data-ev="details"] { display: none !important; }
+  body.gc-tabbed .mydna-glass-screen { grid-template-columns: minmax(0, 1fr); padding-left: 26px; }
+  /* the case header stays on every tab; the report card below starts right after it */
+  body.gc-tabbed .studio-card { margin-top: 18px !important; }
+  body.gc-tabbed:not([data-gc-tab="result"]) #overview-pedestal-section .mydna-topbar { margin-bottom: 0; }
+  body.gc-tabbed #results-workspace { padding-top: 24px; }
+  /* empty report card on the "Result" tab of a demo case (nothing of the workspace belongs there but the integrity grid) */
+  body.gc-tabbed[data-gc-tab="lit"] #gc-pubs, body.gc-tabbed[data-gc-tab="plan"] #gc-clinic-plan { margin-top: 0; }
+}
+body.gc-tabbed { --gc-tabs-h: 92px; }
+body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-workspace > * { scroll-margin-top: 190px; }
+@media (min-width: 900px) {
+  body.mydna-body.gc-tabbed .diagnostic-table thead th { top: 176px; }
+}
+@media (max-width: 760px) {
+  .gc-case-tabs { top: 118px; padding: 8px; border-radius: 14px; margin-left: -4px; margin-right: -4px; }
+  .gc-ct-case { display: none; }
+  .gc-ct-row { flex-wrap: wrap; gap: 6px; }
+  .gc-ct-tabs { order: 1; flex-basis: 100%; }
+  .gc-ct-tabs button { padding: 7px 11px; font-size: 0.82rem; }
+  .gc-ct-actions { order: 2; }
+  .gc-ct-hint { font-size: 0.78rem; }
+  body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-workspace > * { scroll-margin-top: 260px; }
+}
+@media print {
+  .gc-case-tabs { display: none !important; }
+}
+
+/* Publications: search, categories, order, abstracts */
+.gc-pubs-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 6px; }
+.gc-pubs-input { flex: 1 1 320px; display: flex; }
+.gc-pubs-input input {
+  width: 100%; padding: 10px 14px; border: 1px solid var(--border-subtle, #E6E3F5); border-radius: 12px;
+  font: inherit; font-size: 0.9rem; background: #fff;
+}
+.gc-pubs-input input:focus { outline: 2px solid #6A3DFF; outline-offset: 1px; }
+.gc-pubs-scope { flex-basis: 100%; font-size: 0.8rem; color: var(--text-muted, #5B6178); display: flex; align-items: center; gap: 6px; }
+.gc-pubs-privacy { margin: 0 0 12px; font-size: 0.76rem; color: var(--text-muted, #5B6178); }
+.gc-pubs-privacy.is-warn { color: #B42318; font-weight: 600; }
+.gc-pubs-tabs { flex-wrap: wrap; }
+.gc-pubs-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 4px; font-size: 0.8rem; color: var(--text-muted, #5B6178); }
+.gc-pubs-sort[hidden] { display: none; }
+.gc-sort-btn {
+  border: 1px solid var(--border-subtle, #E6E3F5); background: #fff; border-radius: 999px; padding: 4px 11px;
+  font: inherit; font-size: 0.78rem; font-weight: 600; color: #4B5168; cursor: pointer;
+}
+.gc-sort-btn.active { border-color: #6A3DFF; background: #F2EFFE; color: #3B2A8F; }
+.gc-pub-meta .gc-pub-type {
+  display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px;
+  background: #EEF4FF; color: #1D4ED8; font-size: 0.72rem; font-weight: 700;
+}
+.gc-pub-abs { margin-top: 4px; }
+.gc-pub-abs summary { cursor: pointer; font-size: 0.78rem; font-weight: 600; color: #6A3DFF; }
+.gc-pub-abs-body { white-space: pre-wrap; font-size: 0.82rem; line-height: 1.55; color: #2B3044; background: #F8F7FD; border-radius: 10px; padding: 10px 12px; margin-top: 6px; max-height: 360px; overflow: auto; }
+@media (max-width: 1280px) {
+  .gc-ct-actions .btn-outline-pill span { display: none; }
+}
+.gc-ct-actions [hidden] { display: none !important; }
+/* outside the "Result" tab the case header box is only as tall as the header */
+@media screen {
+  body.gc-tabbed:not([data-gc-tab="result"]) .mydna-glass-screen { min-height: 0 !important; height: auto !important; }
+  body.gc-tabbed:not([data-gc-tab="result"]) .mydna-main-area { min-height: 0 !important; }
+}

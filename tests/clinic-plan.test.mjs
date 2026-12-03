@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { clinicPlan, caseTopic, GUIDELINES } from '../js/clinic-plan.js';
-import { pubQuery, shapeSummary, pubmedSearchUrl } from '../js/publications.js';
+import { pubQuery, shapeSummary, pubmedSearchUrl, cleanTerms, DEFAULT_SORT, PUB_TABS } from '../js/publications.js';
 
 const base = (sc, extra = {}) => ({ scenario: sc, live: { kind: 'small' }, variant: { gene: 'PTEN' }, scienceAnalysis: { omim: [{ phenotypes: [{ mim: '158350', name: 'Cowden syndrome 1' }] }] }, pedigreeMembers: [{ proband: true, phenotype: 'unknown' }], ...extra });
 const text = (p) => p.items.map((i) => i.pl).join('\n');
@@ -62,6 +62,20 @@ describe('PubMed', () => {
     assert.equal(pubQuery('newest', { gene: '', disease: '' }), '');
     assert.match(pubmedSearchUrl('PTEN[tiab]', 'newest'), /sort=date$/);
     assert.equal(pubQuery('cited', { gene: '', disease: 'Cowden syndrome' }), '"Cowden syndrome"[tiab]');
+  });
+  test('PubMed: opisy przypadków, przeglądy i metaanalizy, własne wyszukiwanie', () => {
+    const t = { gene: 'PTEN', disease: 'Cowden syndrome' };
+    assert.match(pubQuery('cases', t), /AND \(case reports\[pt\]\)$/);
+    assert.match(pubQuery('reviews', t), /review\[pt\] OR systematic review\[pt\] OR meta-analysis\[pt\]/);
+    assert.match(pubQuery('search', t, 2026, { terms: 'breast surveillance' }), /^\(breast surveillance\) AND \("Cowden syndrome"\[tiab\]/);
+    assert.equal(pubQuery('search', t, 2026, { terms: 'mTOR', scoped: false }), '(mTOR)');
+    assert.equal(pubQuery('search', t, 2026, { terms: '   ' }), '');
+    assert.equal(cleanTerms('a <b>\n  c'), 'a b c');
+    assert.equal(cleanTerms('x'.repeat(300)).length, 200);
+    assert.equal(DEFAULT_SORT.cases, 'date');
+    assert.ok(PUB_TABS.every((k) => DEFAULT_SORT[k]));
+    assert.match(pubmedSearchUrl('q', 'date'), /sort=date$/);
+    assert.doesNotMatch(pubmedSearchUrl('q', 'cited'), /sort=/);
   });
   test('rekord esummary → wpis listy (bez HTML w tytule, cytowania z iCite)', () => {
     const p = shapeSummary({ uid: '123', title: 'A <i>PTEN</i> study', authors: [{ name: 'Kowalski J' }, { name: 'Nowak A' }], source: 'Genet Med', pubdate: '2024 Jan', pubtype: ['Journal Article', 'Practice Guideline'] }, { 123: 42 });
