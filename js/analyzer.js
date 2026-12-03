@@ -3,7 +3,7 @@
  * Generates both a Simple Patient Report and an Extended Specialist Doctor Report.
  */
 
-import { AI_PROXY_URL } from './ai-config.js?v=202612030742';
+import { AI_PROXY_URL } from './ai-config.js?v=202612030752';
 
 export const aiProxyEnabled = () => Boolean(AI_PROXY_URL);
 

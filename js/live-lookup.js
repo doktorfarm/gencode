@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030742';
-import { toEn } from './report-en.js?v=202612030742';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030752';
+import { toEn } from './report-en.js?v=202612030752';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1660,6 +1660,87 @@ function verifyCardCodes(c) {
   }
 }
 
+/**
+ * The written patient sheet when the AI wrote none (offline analysis, AI fallback): the same 6 sections, filled only
+ * with what the rules and the database check know; everything else is left to the clinical geneticist.
+ * A sheet built here is marked `byRules` and rebuilt on every database check; an AI-written sheet is never replaced.
+ */
+function ensurePatientCard(c, live) {
+  if (c.patientCard && !c.patientCard.byRules) return;
+  if (!(live.kind === 'small' || live.kind === 'cnv')) return;
+  const sci = c.scienceAnalysis || {};
+  const v = c.variant || {};
+  const sc = c.scenario || '';
+  const pl = (x) => (x && typeof x === 'object' ? x.pl || '' : String(x || ''));
+  const en = (x) => (x && typeof x === 'object' ? x.en || '' : '');
+  const gene = live.kind === 'cnv' ? '' : (v.gene && !/Gen \/ Locus/.test(v.gene) ? v.gene : '');
+  // disease: ClinGen curation first, then OMIM phenotypes, then the CNV region
+  const cgv = Object.values(sci.clingen?.genes || {}).flatMap((e) => e.validity || []).filter((x) => x.valid);
+  const omimPh = (sci.omim || []).flatMap((r) => r.phenotypes || []);
+  const region = (sci.clingen?.regions || []).find((r) => [2, 3].includes(r.hi));
+  const disease = live.kind === 'cnv' && region ? region.name.replace(/\s*\(includes[^)]*\)/, '')
+    : cgv[0]?.d || omimPh.slice(0, 2).map((p) => p.name).join('; ') || '';
+  const codes = [...new Set(omimPh.map((p) => p.mim).filter(Boolean))].slice(0, 4).map((m) => `OMIM #${m}`).join(', ');
+  const zyg = v.germlineLikelihood ? ` (${v.germlineLikelihood})` : '';
+  const geno = live.kind === 'cnv' ? (c.cnvLabel || 'zmiana liczby kopii (CNV)') : `${gene} ${v.hgvs_c || ''} ${v.hgvs_p && v.hgvs_p !== '—' ? v.hgvs_p : ''}`.replace(/\s+/g, ' ').trim() + zyg;
+  const af = sci.gnomad?.globalAF;
+  const inh = String(pl(c.inheritanceMode)).split(' — ')[0] || 'nieustalony';
+  const inhEn = String(en(c.inheritanceMode)).split(' — ')[0] || 'undetermined';
+  const ms = c.pedigreeMembers || [];
+  const riskOf = (role) => ms.find((m) => m.role === role)?.riskByScenario?.pending;
+  const par = ms.find((m) => isParent(m, c) && !m.deceased)?.riskByScenario?.pending || ms.find((m) => isParent(m, c))?.riskByScenario?.pending;
+  const kids = riskOf('children');
+  const sibs = riskOf('sibs');
+  const pr = c.patientReport || {};
+  const vus = sc === 'VUS';
+  const carrier = sc === 'AR_CARRIER';
+  const tbc = 'do uzupełnienia przez lekarza genetyka';
+  const tbcEn = 'to be completed by the clinical geneticist';
+  const it = (lp, le, tp, te) => ({ label: both(lp, le), text: both(tp, te || tp) });
+  const sections = [
+    { key: 'dx', title: both('Rozpoznanie / wynik', 'Diagnosis / result'), items: [
+      it('Nazwa choroby', 'Disease', vus ? `Nie ustalono — wariant o niepewnym znaczeniu${disease ? ` w genie związanym m.in. z: ${disease}` : ''}` : disease ? `${disease}${carrier ? ' — nosicielstwo' : ''}` : `Do ustalenia (${tbc})`,
+        vus ? `Not established — variant of uncertain significance${disease ? ` in a gene linked to: ${disease}` : ''}` : disease ? `${disease}${carrier ? ' — carrier status' : ''}` : `To be established (${tbcEn})`),
+      it('Genotyp', 'Genotype', geno),
+      it('Kody', 'Codes', codes ? `${codes}; ORPHA / ICD-10: ${tbc}` : `Do weryfikacji przez lekarza`, codes ? `${codes}; ORPHA / ICD-10: ${tbcEn}` : 'To be verified by the doctor')
+    ] },
+    { key: 'about', title: both('O chorobie', 'About the condition'), items: [
+      it('Częstość', 'Frequency', `Częstość choroby: ${tbc}.${af != null && live.kind === 'small' ? ` Ten wariant w populacji (gnomAD v4): ${af === 0 ? 'nieobecny' : af}.` : ''}`, `Disease frequency: ${tbcEn}.${af != null && live.kind === 'small' ? ` This variant in the population (gnomAD v4): ${af === 0 ? 'absent' : af}.` : ''}`),
+      it('Patomechanizm', 'Mechanism', live.kind === 'cnv' ? 'Brak jednej kopii fragmentu chromosomu (ubytek genów w regionie); szczegóły omówi lekarz genetyk.' : `Zmiana w genie ${gene}${sci.predictors?.lof ? ' typu utraty funkcji (skrócone lub niedziałające białko)' : ''}; szczegóły omówi lekarz genetyk.`,
+        live.kind === 'cnv' ? 'One copy of a chromosome segment is missing (loss of the genes in the region); details from the clinical geneticist.' : `A change in the ${gene} gene${sci.predictors?.lof ? ' causing loss of function (shortened or non-working protein)' : ''}; details from the clinical geneticist.`),
+      it('Objawy, penetracja i ekspresja', 'Symptoms, penetrance and expression', vus ? 'Nie wiadomo, czy ta zmiana ma związek z chorobą.' : carrier ? 'Nosiciele są zwykle zdrowi; choroba rozwija się, gdy zmienione są obie kopie genu.' : 'Objawy i ich nasilenie mogą się różnić nawet w jednej rodzinie; omówi je lekarz genetyk.',
+        vus ? 'It is not known whether this change is linked to disease.' : carrier ? 'Carriers are usually healthy; the disease develops when both copies of the gene are changed.' : 'Symptoms and their severity can vary, even within one family; the clinical geneticist will discuss them.'),
+      it('Zależność od wieku', 'Age dependence', `Do omówienia z lekarzem genetykiem.`, 'To be discussed with the clinical geneticist.')
+    ] },
+    { key: 'prog', title: both('Rokowanie', 'Outlook'), items: [
+      it('Wyleczenie', 'Cure', carrier ? 'Nosicielstwo nie wymaga leczenia.' : 'Zmiany genetycznej nie da się usunąć; opieka i leczenie zależą od objawów.', carrier ? 'Carrier status needs no treatment.' : 'The genetic change cannot be removed; care and treatment depend on the symptoms.'),
+      it('Jakość życia i samodzielność', 'Quality of life and independence', carrier ? 'Nosicielstwo zwykle nie wpływa na codzienne życie.' : 'Zależą od przebiegu; wczesna opieka specjalistów pomaga.', carrier ? 'Carrier status usually does not affect daily life.' : 'They depend on the course; early specialist care helps.')
+    ] },
+    { key: 'risk', title: both('Ryzyko dla rodziny', 'Family risk'), items: [
+      it('Sposób dziedziczenia', 'Inheritance', vus ? `${inh} (dla choroby związanej z genem); znaczenie tej zmiany jest niepewne` : inh, vus ? `${inhEn} (for the gene’s disease); the significance of this change is uncertain` : inhEn),
+      it('Potomstwo', 'Children', kids?.risk || pl(pr.hereditaryExplanation) || tbc, kids?.riskEn || en(pr.hereditaryExplanation) || tbcEn),
+      it('Rodzice i rodzeństwo', 'Parents and siblings', [par?.risk && `Rodzice: ${par.risk}`, sibs?.risk && `Rodzeństwo: ${sibs.risk}`].filter(Boolean).join('. ') || tbc, [par?.riskEn && `Parents: ${par.riskEn}`, sibs?.riskEn && `Siblings: ${sibs.riskEn}`].filter(Boolean).join('. ') || tbcEn),
+      it('Inni krewni i diagnostyka prenatalna', 'Other relatives and prenatal diagnosis', vus ? 'Nie wykonuje się badań krewnych ani diagnostyki prenatalnej w kierunku wariantu o niepewnym znaczeniu.' : 'Możliwe po poradzie genetycznej — zakres ustala lekarz genetyk.', vus ? 'No testing of relatives or prenatal diagnosis for a variant of uncertain significance.' : 'Possible after genetic counselling — the scope is set by the clinical geneticist.')
+    ] },
+    { key: 'rec', title: both('Zalecenia', 'Recommendations'), items: [
+      it('Profilaktyka i nadzór', 'Prevention and surveillance', carrier ? 'Nie dotyczy (nosicielstwo).' : 'Zakres i wiek rozpoczęcia badań kontrolnych ustala lekarz genetyk lub specjalista według aktualnych zaleceń.', carrier ? 'Not applicable (carrier).' : 'The scope and starting age of check-ups are set by the clinical geneticist or specialist according to current guidelines.'),
+      it('Leczenie', 'Treatment', carrier ? 'Nie dotyczy.' : 'Zgodnie z objawami, według zaleceń specjalistów.', carrier ? 'Not applicable.' : 'According to symptoms, as advised by specialists.'),
+      it('Dalsze postępowanie', 'Next steps', (pr.simpleSteps?.pl || [])[0] || 'Konsultacja w poradni genetycznej.', (pr.simpleSteps?.en || [])[0] || 'Consultation at a genetic counselling clinic.')
+    ] },
+    { key: 'support', title: both('Wsparcie', 'Support'), items: [
+      it('Organizacje pacjentów', 'Patient organisations', 'Do wskazania przez lekarza (organizacje dla tej choroby).', 'To be suggested by the doctor (organisations for this condition).'),
+      it('Placówki medyczne', 'Medical centres', 'Poradnie genetyczne (NFZ, ze skierowaniem), sieci ERN i ośrodki eksperckie chorób rzadkich — zobacz „Gdzie się zgłosić po wyniku”.', 'Genetic counselling clinics (NFZ, with a referral), ERN networks and rare-disease expert centres.')
+    ] }
+  ];
+  c.patientCard = {
+    byRules: true,
+    title: both('Pisemna karta informacyjna dla pacjenta', 'Written information sheet for the patient'),
+    subtitle: both(disease && !vus ? disease : gene || geno, disease && !vus ? disease : gene || geno),
+    sections,
+    footer: both('Karta ma charakter informacyjny i nie zastępuje konsultacji lekarskiej. Przygotowana przez reguły aplikacji (bez AI) na podstawie wyniku i baz danych — wymaga weryfikacji przez lekarza genetyka przed przekazaniem pacjentowi.', 'This sheet is for information only and does not replace a medical consultation. Prepared by the application rules (no AI) from the result and databases — must be checked by a clinical geneticist before it is given to the patient.')
+  };
+}
+
 /** A parent in the pedigree: never the proband; named as a parent, or II-1/II-2 in the offline layout (proband in III). */
 function isParent(m, c) {
   if (!m || m.proband) return false;
@@ -1985,6 +2066,7 @@ export function applyLiveData(c, live) {
   c.dashboardTelemetry.qcStatus = both(`Dane z baz: na żywo ${live.checkedAt}`, `Database data: live ${live.checkedAt}`);
   applyInheritance(c, live);
   refreshReportTexts(c, live, geneBefore);
+  ensurePatientCard(c, live);
   verifyCardCodes(c);
   // a variant notation that does not match the reference: interpretation is on hold, so no risk numbers either
   if (c.hgvsInvalid) {

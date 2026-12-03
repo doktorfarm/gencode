@@ -453,3 +453,30 @@ describe('VUS, rozbieżność z ClinVar, osoba zdrowa', () => {
     assert.equal(proband(c).phenotype, 'unaffected');
   });
 });
+
+describe('karta pacjenta z reguł (gdy AI jej nie napisało)', () => {
+  const PT = () => small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) });
+  test('analiza offline → karta z 6 sekcjami (dx, about, prog, risk, rec, support), choroba i kody z OMIM', () => {
+    const c = applyLiveData(offline('Gen PTEN c.955_958del, heterozygota. Klasyfikacja: wariant patogenny (klasa 5).'), PT());
+    assert.equal(c.patientCard.byRules, true);
+    assert.deepEqual(c.patientCard.sections.map((s) => s.key), ['dx', 'about', 'prog', 'risk', 'rec', 'support']);
+    const dx = c.patientCard.sections[0].items;
+    assert.match(dx[0].text.pl, /Cowden syndrome 1/);
+    assert.match(dx[1].text.pl, /^PTEN c\.955_958del/);
+    assert.match(dx[2].text.pl, /OMIM #158350/);
+    assert.match(c.patientCard.sections[3].items[1].text.pl, /50%/);
+    assert.match(c.patientCard.footer.pl, /bez AI/);
+  });
+  test('karta napisana przez AI nie jest zastępowana', () => {
+    const base = offline('Gen PTEN c.955_958del, heterozygota.');
+    base.patientCard = { title: { pl: 'Karta AI' }, sections: [{ key: 'dx', items: [] }] };
+    const c = applyLiveData(base, PT());
+    assert.equal(c.patientCard.title.pl, 'Karta AI');
+    assert.equal(c.patientCard.byRules, undefined);
+  });
+  test('VUS → karta bez nazwy choroby jako rozpoznania i bez badań krewnych', () => {
+    const c = applyLiveData(offline('Gen MYH7 c.2389G>A, heterozygota.\nKlasyfikacja: wariant o niepewnym znaczeniu (VUS, klasa 3).'), small('MYH7', 'c.2389G>A', '14', null, { omim: omim('MYH7', [['192600', 'Cardiomyopathy, familial hypertrophic, 1', 'Autosomal dominant']]) }));
+    assert.match(c.patientCard.sections[0].items[0].text.pl, /^Nie ustalono — wariant o niepewnym znaczeniu/);
+    assert.match(c.patientCard.sections[3].items[3].text.pl, /Nie wykonuje się badań krewnych/);
+  });
+});
