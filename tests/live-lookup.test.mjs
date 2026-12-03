@@ -170,7 +170,13 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     const c = applyLiveData(base, small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
     const rc = c.q2Analysis.cards.find((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || ''));
     assert.ok(rc, 'dodana karta');
-    assert.match(rc.points.pl[0], /^AD: dzieci i rodzeństwo nosiciela mają 50%/);
+    assert.match(rc.points.pl[0], /^AD: każde dziecko nosiciela ma 50%/);
+    // siblings depend on the parents' result, minors are the geneticist's decision (review panel)
+    assert.match(rc.points.pl[0], /rodzeństwa zależy od wyniku rodziców/);
+    assert.match(rc.points.pl[0], /mozaikowatości germinalnej/);
+    assert.doesNotMatch(rc.points.pl[0], /rodzeństwo nosiciela mają 50%/);
+    // AI report: the first reasoning card opens with the live database facts
+    assert.match(c.q2Analysis.cards[0].points.pl[0], /^Dane z baz \(na żywo/);
     assert.equal(c.q2Analysis.cards.filter((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || '')).length, 1);
     applyLiveData(c, small('PTEN', 'c.955_958del', '10', ['Cowden syndrome'], { omim: omim('PTEN', [['158350', 'Cowden syndrome 1', 'Autosomal dominant']]) }));
     assert.equal(c.q2Analysis.cards.filter((k) => /Ryzyko dla rodziny/.test(k.tag?.pl || '')).length, 1, 'bez duplikatu przy ponownym sprawdzeniu');
@@ -200,6 +206,14 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     assert.match(labLines('Zalecenie laboratorium: badanie segregacji.').recommendation, /segregacji/);
     assert.equal(r.material, 'Materiał: krew obwodowa.');
     assert.equal(labLines('Wynik: c.1A>G'), null);
+  });
+  test('labLines: etykieta sama w linii bierze wartość z następnych linii (OCR tabeli)', async () => {
+    const { labLines } = await import(`${ROOT}/js/review.js`);
+    const r = labLines('Wynik: p.Thr319Ter/-\ninterpretacja:\nAnaliza genu PTEN wykazała obecność mutacji\n[c.955_958del (p.Thr319Ter) w eksonie 8.\nZmiana ma charakter patogenny.\n|zapis zgodny z HGVS: NM_000314.8\nIMetoda analizy:\nsekwencjonowanie metodą Sangera\nCel badania: makrocefalia');
+    assert.match(r.interpretation, /PTEN.*c\.955_958del.*charakter patogenny/);
+    assert.doesNotMatch(r.interpretation, /HGVS/, 'kończy się na następnej etykiecie');
+    assert.match(r.method, /Metoda analizy: sekwencjonowanie metodą Sangera/);
+    assert.match(r.indication, /makrocefalia/);
   });
   test('INVALID: błędny zapis HGVS (VariantValidator) → interpretacja i badania rodziny wstrzymane', () => {
     const live = small('BRCA1', 'c.68_69del', '17', ['Hereditary breast ovarian cancer syndrome'], { omim: omim('BRCA1', [['604370', 'Breast-ovarian cancer, familial, susceptibility to, 1', 'Autosomal dominant']]), hgvsCheck: { status: 'invalid', reason: 'reference mismatch' } });

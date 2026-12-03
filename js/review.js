@@ -5,23 +5,49 @@
  * No file, no personal data fields; the lines go through the personal-data removal again.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612031644';
-import { proxyState } from './live-lookup.js?v=202612031644';
-import { redactPersonalData } from './file-intake.js?v=202612031644';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612031657';
+import { proxyState } from './live-lookup.js?v=202612031657';
+import { redactPersonalData } from './file-intake.js?v=202612031657';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
 
-const LAB_LINES = { indication: /^\s*(?:wskazani\p{L}*|objawy|wywiad|rozpoznanie kliniczne|indication)(?=[\s:.(]|$)/iu, material: /^\s*(?:materiał|material|próbka)(?=[\s:.(]|$)/iu, method: /^\s*(?:metod\p{L}*|method)(?=[\s:.(]|$)/iu, classification: /^\s*(?:klasyfikacja|classification)(?=[\s:.(]|$)/iu, recommendation: /^\s*(?:zaleceni\p{L}*|zalecane|recommendation)(?=[\s:.(]|$)/iu, interpretation: /^\s*(?:interpretacja|interpretation)(?=[\s:.(]|$)/iu };
-/** Lines of the laboratory report that state the indication, material, method and class (null when none). */
+const LAB_LINES = { indication: /^\s*(?:wskazani\p{L}*|objawy|wywiad|rozpoznanie kliniczne|cel badania|indication)(?=[\s:.(]|$)/iu, material: /^\s*(?:materiał|material|próbka)(?=[\s:.(]|$)/iu, method: /^\s*(?:metod\p{L}*|method)(?=[\s:.(]|$)/iu, classification: /^\s*(?:klasyfikacja|classification)(?=[\s:.(]|$)/iu, recommendation: /^\s*(?:zaleceni\p{L}*|zalecane|recommendation)(?=[\s:.(]|$)/iu, interpretation: /^\s*(?:interpretacja|interpretation|opis wyniku)(?=[\s:.(]|$)/iu };
+// how many following lines a label without its own value may take (the interpretation is a paragraph)
+const MORE = { interpretation: 6, recommendation: 3 };
+const LONG = { interpretation: 700, recommendation: 400 };
+// OCR leaves table rules in front of a label: "|Metoda", "[Wynik", "IMetoda" (a ruled "|" read as "I")
+const unrule = (l) => l.replace(/^[\s|[\]]+/, '').replace(/^I(?=\p{Lu}\p{Ll})/u, '');
+const isLabel = (l) => Object.values(LAB_LINES).some((re) => re.test(l)) || /^\s*[\p{L} /]{2,40}:/u.test(l);
+/**
+ * Lines of the laboratory report that state the indication, material, method, class, the lab's interpretation and
+ * recommendation (null when none). A label printed alone ("interpretacja:") takes its value from the next lines.
+ */
 export function labLines(text) {
   const out = {};
-  for (const line of String(text || '').split(/\n+/)) {
+  const lines = String(text || '').split(/\n+/).map(unrule);
+  lines.forEach((line, i) => {
     // a line may carry two labels ("Materiał: krew. Metoda: NGS") — split at sentence ends
     for (const part of line.split(/(?<=\.)\s+(?=\p{Lu})/u)) {
-      for (const [k, re] of Object.entries(LAB_LINES)) if (!out[k] && re.test(part)) out[k] = cut(redactPersonalData(part.trim()).text, 300);
+      for (const [k, re] of Object.entries(LAB_LINES)) {
+        if (out[k] || !re.test(part)) continue;
+        let t = part.trim();
+        const own = t.replace(re, '').replace(/^[^:]*:/, '').replace(/[\s:.\-–]+/g, '');
+        const room = MORE[k] || 2;
+        // nothing after the label (or a value cut off mid-word at the line end): continue on the next lines
+        if (own.length < 3 || (room > 2 && own.length < 60)) {
+          for (let j = i + 1, n = 0; j < lines.length && n < room; j++) {
+            const nx = lines[j].trim();
+            if (!nx) continue;
+            if (isLabel(nx)) break;
+            t += ' ' + nx;
+            n++;
+          }
+        }
+        out[k] = cut(redactPersonalData(t.replace(/\s+/g, ' ')).text, LONG[k] || 300);
+      }
     }
-  }
+  });
   return Object.keys(out).length ? out : null;
 }
 

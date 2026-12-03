@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612031644';
-import { toEn } from './report-en.js?v=202612031644';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612031657';
+import { toEn } from './report-en.js?v=202612031657';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1053,7 +1053,7 @@ function rewriteForScenario(c, live, opts = {}) {
       F.parents = { test: `Badanie celowane ${what} — ustalenie, od którego rodzica pochodzi (lub czy powstała de novo)`, risk: 'Jedno z rodziców może być nosicielem (lub de novo)' };
       // "affected" only when the text describes the patient's own symptoms or history — a lab report naming the disease is not enough
       F.proband = { phenotype: healthy ? 'unaffected' : CLINICAL_HISTORY.test(raw) ? 'affected' : 'unknown', test: 'Poradnictwo genetyczne; plan opieki wg zaleceń dla tego genu' };
-      counsel = 'AD: dzieci i rodzeństwo nosiciela mają 50% ryzyka odziedziczenia zmiany; brak objawów u rodziców może wynikać z niepełnej penetracji lub mutacji de novo; badania predykcyjne u małoletnich tylko przy chorobach o początku w dzieciństwie z możliwą interwencją.';
+      counsel = 'AD: każde dziecko nosiciela ma 50% ryzyka odziedziczenia zmiany. Ryzyko dla rodzeństwa zależy od wyniku rodziców: 50%, jeśli zmianę ma jedno z rodziców; niskie, jeśli żadne (de novo) — z zastrzeżeniem mozaikowatości germinalnej. Brak objawów u rodzica nie wyklucza nosicielstwa (niepełna penetracja, zmienna ekspresja). O badaniu małoletnich decyduje lekarz genetyk wg aktualnych zaleceń dla tego genu.';
       {
         // the same gene may also cause an AR disease (BRCA2 → Fanconi anemia D1): reproductive relevance
         const arOther = (c.scienceAnalysis?.clingen?.genes?.[gene]?.validity || []).find((x) => x.valid && x.moi === 'AR');
@@ -1328,24 +1328,21 @@ function refreshReportTexts(c, live, geneBefore) {
   }
   const checked = live.kind === 'small' || live.kind === 'cnv';
   // AI-written narrative stays, but inheritance, risk numbers and the family plan always come from the rules + databases
-  if (!offline) { if (checked) rewriteForScenario(c, live, { keepNarrative: true }); return; }
+  if (!offline) {
+    if (!checked) return;
+    rewriteForScenario(c, live, { keepNarrative: true });
+    // the AI's own conclusion stays; the first reasoning card opens with what the databases said (the reviewers ask for it)
+    const db = dbFactsSentence(c, live);
+    const k0 = c.q2Analysis?.cards?.[0];
+    if (k0?.points?.pl) {
+      k0.points.pl = [db.pl, ...k0.points.pl.filter((t) => !/^Dane z baz \(na żywo/.test(t))];
+      k0.points.en = [db.en, ...((k0.points.en || []).filter((t) => !/^Database data \(live/.test(t)))];
+    }
+    return;
+  }
   if (!checked) return;
   // 2) what the databases said, in the report's own words
-  let dbLine = '';
-  if (live.kind === 'small') {
-    dbLine = (c.scienceAnalysis?.variants || [])
-      .map((x) => `${x.gene} ${x.hgvsc}: ClinVar ${x.clinvar ? `${x.clinvar.classification}${x.clinvar.stars ? ` (${'★'.repeat(x.clinvar.stars)})` : ''}, ${x.clinvar.accession}` : '— nie znaleziono'}${x.gnomadAF ? `; gnomAD AF ${x.gnomadAF}` : ''}`)
-      .join('; ');
-  } else {
-    const best = live.clinvar?.rows?.[0];
-    const rows = live.clinvar?.rows || [];
-    const nP = rows.filter((r) => /pathogenic/i.test(r.classification) && !/benign|uncertain|conflict/i.test(r.classification)).length;
-    const nB = rows.filter((r) => /benign/i.test(r.classification) && !/pathogenic/i.test(r.classification)).length;
-    const nU = rows.length - nP - nB;
-    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ' — genom referencyjny wywnioskowany, opis go nie podaje' : ''}): ClinVar — ${live.clinvar?.count ?? 0} ${plOverlap(live.clinvar?.count ?? 0)} CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}${rows.length ? `; wśród ${rows.length} najbliższych: ${nP} (prawdop.) patogennych, ${nU} niepewnych/sprzecznych, ${nB} (prawdop.) łagodnych` : ''}${c.scienceAnalysis?.clingenCnvNote ? `. ${c.scienceAnalysis.clingenCnvNote}` : ''}`;
-  }
-  const dbSentence = `${c.hgvsInvalid ? 'UWAGA: zapis wariantu nie zgadza się z sekwencją referencyjną (literówka lub błąd odczytu) — interpretacja i badania rodziny wstrzymane do potwierdzenia w laboratorium. ' : ''}Dane z baz (na żywo ${live.checkedAt}): ${String(dbLine).replace(/[.\s]+$/, '')}.`;
-  const dbSentenceEn = toEn(dbSentence);
+  const { pl: dbSentence, en: dbSentenceEn } = dbFactsSentence(c, live);
   if (c.q2Analysis?.verdictBanner && !/Dane z baz \(na żywo/.test(c.q2Analysis.verdictBanner.pl || '')) {
     c.q2Analysis.verdictBanner.pl = tidy(`${c.q2Analysis.verdictBanner.pl} ${dbSentence}`);
     const enV = String(c.q2Analysis.verdictBanner.en || '').replace(/\s*Database data \(live[^]*$/, '');
@@ -1753,6 +1750,28 @@ function isParent(m, c) {
   if (/(?<![\p{L}])(?:ojciec|matka|rodzic\p{L}*|father|mother|parents?)(?![\p{L}'’])/iu.test(name)) return true;
   const proband = (c.pedigreeMembers || []).find((x) => x.proband);
   return /^II-[12]$/.test(m.id || '') && /^III/.test(proband?.id || proband?.gen || '');
+}
+
+/** One sentence with what the live databases said (ClinVar, gnomAD, ClinGen HI) — { pl, en }. */
+function dbFactsSentence(c, live) {
+  let dbLine = '';
+  if (live.kind === 'small') {
+    dbLine = (c.scienceAnalysis?.variants || [])
+      .map((x) => `${x.gene} ${x.hgvsc}: ClinVar ${x.clinvar ? `${x.clinvar.classification}${x.clinvar.stars ? ` (${'★'.repeat(x.clinvar.stars)})` : ''}, ${x.clinvar.accession}` : '— nie znaleziono'}${x.gnomadAF ? `; gnomAD AF ${x.gnomadAF}` : ''}`)
+      .join('; ');
+    const g0 = c.scienceAnalysis?.variants?.[0]?.gene;
+    const hi = g0 && c.scienceAnalysis?.clingen?.genes?.[g0]?.dosage?.hi;
+    if (hi != null && HI_PL[hi]) dbLine += `; ClinGen haploinsuficjencja ${g0}: ${hi} (${HI_PL[hi]})`;
+  } else {
+    const best = live.clinvar?.rows?.[0];
+    const rows = live.clinvar?.rows || [];
+    const nP = rows.filter((r) => /pathogenic/i.test(r.classification) && !/benign|uncertain|conflict/i.test(r.classification)).length;
+    const nB = rows.filter((r) => /benign/i.test(r.classification) && !/pathogenic/i.test(r.classification)).length;
+    const nU = rows.length - nP - nB;
+    dbLine = `CNV chr${live.cnv.chr}:${live.cnv.start}-${live.cnv.end} (${live.assembly}${live.assemblyInferred ? ' — genom referencyjny wywnioskowany, opis go nie podaje' : ''}): ClinVar — ${live.clinvar?.count ?? 0} ${plOverlap(live.clinvar?.count ?? 0)} CNV${best ? `, najbliższy ${best.accession}: ${best.classification} (pokrycie ${Math.round(best.overlap * 100)}%)` : ''}${rows.length ? `; wśród ${rows.length} najbliższych: ${nP} (prawdop.) patogennych, ${nU} niepewnych/sprzecznych, ${nB} (prawdop.) łagodnych` : ''}${c.scienceAnalysis?.clingenCnvNote ? `. ${c.scienceAnalysis.clingenCnvNote}` : ''}`;
+  }
+  const pl = `${c.hgvsInvalid ? 'UWAGA: zapis wariantu nie zgadza się z sekwencją referencyjną (literówka lub błąd odczytu) — interpretacja i badania rodziny wstrzymane do potwierdzenia w laboratorium. ' : ''}Dane z baz (na żywo ${live.checkedAt}): ${String(dbLine).replace(/[.\s]+$/, '')}.`;
+  return { pl, en: toEn(pl) };
 }
 
 /** Writes the live results into the case (only fields backed by a database response). */
