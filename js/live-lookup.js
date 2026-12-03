@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030752';
-import { toEn } from './report-en.js?v=202612030752';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030756';
+import { toEn } from './report-en.js?v=202612030756';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1680,8 +1680,10 @@ function ensurePatientCard(c, live) {
   const region = (sci.clingen?.regions || []).find((r) => [2, 3].includes(r.hi));
   const disease = live.kind === 'cnv' && region ? region.name.replace(/\s*\(includes[^)]*\)/, '')
     : cgv[0]?.d || omimPh.slice(0, 2).map((p) => p.name).join('; ') || '';
-  const codes = [...new Set(omimPh.map((p) => p.mim).filter(Boolean))].slice(0, 4).map((m) => `OMIM #${m}`).join(', ');
-  const zyg = v.germlineLikelihood ? ` (${v.germlineLikelihood})` : '';
+  // codes of the named disease first, then the other OMIM phenotypes of the gene
+  const nameHit = (p) => disease && String(p.name || '').toLowerCase().split(/[;,]/)[0] && disease.toLowerCase().includes(String(p.name).toLowerCase().split(/[,;]/)[0].replace(/\s+\d+$/, '').trim());
+  const codes = [...new Set([...omimPh.filter(nameHit), ...omimPh].map((p) => p.mim).filter(Boolean))].slice(0, 6).map((m) => `OMIM #${m}`).join(', ');
+  const zyg = v.germlineLikelihood && !/nieustal|nie podano|nieznan|unknown|brak/i.test(v.germlineLikelihood) ? ` (${v.germlineLikelihood})` : '';
   const geno = live.kind === 'cnv' ? (c.cnvLabel || 'zmiana liczby kopii (CNV)') : `${gene} ${v.hgvs_c || ''} ${v.hgvs_p && v.hgvs_p !== '—' ? v.hgvs_p : ''}`.replace(/\s+/g, ' ').trim() + zyg;
   const af = sci.gnomad?.globalAF;
   const inh = String(pl(c.inheritanceMode)).split(' — ')[0] || 'nieustalony';

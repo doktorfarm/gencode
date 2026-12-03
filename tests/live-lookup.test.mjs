@@ -464,6 +464,8 @@ describe('karta pacjenta z reguł (gdy AI jej nie napisało)', () => {
     assert.match(dx[0].text.pl, /Cowden syndrome 1/);
     assert.match(dx[1].text.pl, /^PTEN c\.955_958del/);
     assert.match(dx[2].text.pl, /OMIM #158350/);
+    const c2 = applyLiveData(offline('Gen PTEN c.955_958del.'), PT());
+    assert.doesNotMatch(c2.patientCard.sections[0].items[1].text.pl, /nieustal/, 'bez „(nieustalona)” w genotypie');
     assert.match(c.patientCard.sections[3].items[1].text.pl, /50%/);
     assert.match(c.patientCard.footer.pl, /bez AI/);
   });
