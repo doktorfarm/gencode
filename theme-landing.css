@@ -903,3 +903,23 @@ body.mydna-body #overview-pedestal-section { scroll-margin-top: 92px; }
   .gc-section-nav, .gc-patient-divider { display: none !important; }
   body.mydna-body #results-workspace { display: block !important; }
 }
+
+/* =====================================================================
+   v6 — top of the report without repeats (live cases, where the evidence card is shown):
+   the evidence card keeps the report actions; the report bar keeps only the view switch,
+   the patient-sheet link and "delete"; the title, the levels blurb and the variant tiles
+   (all in the evidence card already) are not shown twice
+   ===================================================================== */
+body.mydna-body:has(#gc-evidence:not([hidden])) #btn-share-patient,
+body.mydna-body:has(#gc-evidence:not([hidden])) #btn-print-report,
+body.mydna-body:has(#gc-evidence:not([hidden])) #btn-live-check,
+body.mydna-body:has(#gc-evidence:not([hidden])) #btn-change-case,
+body.mydna-body:has(#gc-evidence:not([hidden])) #active-case-title,
+body.mydna-body:has(#gc-evidence:not([hidden])) #active-case-subtitle,
+body.mydna-body:has(#gc-evidence:not([hidden])) .mydna-vitals-row { display: none !important; }
+body.mydna-body:has(#gc-evidence:not([hidden])) .audience-bar .gc-report-heading { margin: 8px 0 0; }
+/* the inheritance badge can carry the whole ClinGen sentence — one line is enough here */
+body.mydna-body .audience-bar #active-domain-badge,
+body.mydna-body .audience-bar #active-case-badge {
+  max-width: min(100%, 520px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle;
+}

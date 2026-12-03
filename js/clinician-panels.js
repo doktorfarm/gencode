@@ -2,9 +2,9 @@
  * GenCode® — clinician-only panels: "Zalecenia poradni — dalsze postępowanie" and "Publikacje (PubMed)".
  * Both are hidden in the patient view (CSS: body[data-role="patient"], body[data-audience="patient"]).
  */
-import { clinicPlan, caseTopic, GUIDELINES } from './clinic-plan.js?v=202612031550';
-import { PUB_TABS, fetchPublications, pubmedSearchUrl } from './publications.js?v=202612031550';
-import { escapeHtml as esc } from './sanitize.js?v=202612031550';
+import { clinicPlan, caseTopic, GUIDELINES } from './clinic-plan.js?v=202612031552';
+import { PUB_TABS, fetchPublications, pubmedSearchUrl } from './publications.js?v=202612031552';
+import { escapeHtml as esc } from './sanitize.js?v=202612031552';
 
 const TAB_LABEL = {
   newest: ['Najnowsze', 'Newest'],

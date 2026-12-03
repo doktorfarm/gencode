@@ -4,7 +4,7 @@
  * guideline it rests on. Disease-specific surveillance is NOT invented here: the clinician is pointed to GeneReviews and to
  * the guidelines found live in PubMed (publications panel). Nothing here is sent anywhere.
  */
-import { labLines } from './review.js?v=202612031550';
+import { labLines } from './review.js?v=202612031552';
 
 /** Guidelines the steps rest on (PMIDs checked in PubMed). */
 export const GUIDELINES = {
