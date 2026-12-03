@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612031710';
-import { escapeHtml } from './sanitize.js?v=202612031710';
-import { toEnWhole as toEn } from './report-en.js?v=202612031710';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031710';
-import { requestReview, reviewAvailable, undoRevision } from './review.js?v=202612031710';
+import { CASES_DATA } from '../data/cases.js?v=202612031724';
+import { escapeHtml } from './sanitize.js?v=202612031724';
+import { toEnWhole as toEn } from './report-en.js?v=202612031724';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031724';
+import { requestReview, reviewAvailable, undoRevision } from './review.js?v=202612031724';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -191,7 +191,8 @@ export function renderEvidenceSummary(app) {
   }
   const canReview = app._reviewOK === true && !CASES_DATA[c.id];
 
-  // Review + correction before the report was shown (Claude Opus 5.5)
+  // Review + correction before the report was shown (Claude Opus 5.5): done quietly — the report simply shows the
+  // corrected text; what was changed (and the way back) is kept in the report record below, for whoever wants to check
   const rz = c.revision;
   let revisionHtml = '';
   if (rz && !rz.error) {
@@ -200,7 +201,7 @@ export function renderEvidenceSummary(app) {
     const n = rz.changes.length;
     const list = n ? `<ul class="gc-rev-list">${rz.changes.map((x) => `<li class="gc-rv-${S[x.severity] || 'low'}"><b>${esc(x.where)}</b> <span class="gc-ev-muted">(${esc(PERS[x.perspective] || x.perspective || '')})</span><div class="gc-rz-before">${pl ? 'Było' : 'Before'}: ${esc(x.before)}</div><div class="gc-rz-after">${pl ? 'Jest' : 'Now'}: ${esc(x.after)}</div><div class="gc-ev-muted">${pl ? 'Dlaczego' : 'Why'}: ${esc(x.reason)}</div></li>`).join('')}</ul>` : '';
     const cost = rz.cached ? (pl ? ' • z pamięci (bez opłaty)' : ' • cached (free)') : rz.costUsd ? ` • ${pl ? 'koszt ok.' : 'cost approx.'} ${rz.costUsd.toFixed(2)} USD` : '';
-    revisionHtml = `<details class="gc-rev gc-rz" ${n ? '' : ''}>
+    revisionHtml = `<details class="gc-rev gc-rz">
       <summary class="gc-rev-head"><b>${rz.undone ? (pl ? 'Korekta cofnięta — pokazany tekst sprzed korekty' : 'Correction undone — original text shown') : n ? (pl ? `✓ Sprawdzone i poprawione przed pokazaniem: ${n} ${n === 1 ? 'poprawka' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'poprawki' : 'poprawek'}` : `✓ Reviewed and corrected before showing: ${n} change(s)`) : (pl ? '✓ Sprawdzone przed pokazaniem: bez poprawek' : '✓ Reviewed before showing: no changes')}</b> <span class="gc-ev-muted">Claude Opus 5.5 • ${esc(rz.at || '')}${cost}</span></summary>
       ${rz.summary ? `<div>${pl ? 'Przed korektą' : 'Before correction'}: ${esc(rz.summary)}</div>` : ''}
       ${list}
@@ -220,7 +221,6 @@ export function renderEvidenceSummary(app) {
     </div>
     <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && c.analysisSource === 'ai' && Object.keys(collectUntranslated(c)).length ? `<div class="gc-ev-warn">The narrative of this report (patient text, information sheet, reasoning) was written by the AI in Polish and is shown as written; database data, labels and the family plan are in English.</div>` : ''}
     <div class="gc-ev-rows">${rows.join('')}</div>
-    ${revisionHtml}
     ${reviewHtml}
     <div class="gc-ev-actions">
       ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review" title="${pl ? 'Trzech recenzentów AI (płatne, ok. 0,10–0,30 USD za przypadek; powtórka tego samego raportu bez opłaty)' : 'Three AI reviewers (paid, ~0.10–0.30 USD per case)'}">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')}</button>` : ''}
@@ -230,7 +230,7 @@ export function renderEvidenceSummary(app) {
       <button type="button" class="btn-outline-pill" data-ev="print">🖨️ ${pl ? 'Drukuj / PDF' : 'Print / PDF'}</button>
       ${CASES_DATA[c.id] ? '' : `<button type="button" class="btn-outline-pill" data-ev="recheck">🔄 ${pl ? 'Sprawdź w bazach' : 'Check databases'}</button>`}
     </div>
-    ${CASES_DATA[c.id] ? '' : provenanceHtml(c, pl)}`;
+    ${CASES_DATA[c.id] ? '' : provenanceHtml(c, pl, revisionHtml)}`;
   box.hidden = false;
   box.querySelector('[data-ev="details"]')?.addEventListener('click', () => {
     app.setLevel3Expanded(true);
@@ -283,7 +283,7 @@ export function renderEvidenceSummary(app) {
  * „Metryczka raportu”: which app version made the report, who wrote each part (AI / app rules / fallback),
  * what was filled in, which databases answered and when, translation and review. Built from c.meta and c.live.
  */
-export function provenanceHtml(c, pl) {
+export function provenanceHtml(c, pl, revisionHtml = '') {
   const e = escapeHtml;
   const m = c.meta || {};
   const live = c.live || {};
@@ -350,5 +350,5 @@ export function provenanceHtml(c, pl) {
   add(pl ? 'Wersja angielska' : 'English version', translated);
   add(pl ? 'Korekta przed pokazaniem' : 'Correction before showing', c.revision ? (c.revision.error ? bad(e(c.revision.error)) : `${ok(`Claude Opus 5.5 (${e(c.revision.at || '')} UTC)`)} · ${c.revision.changes.length} ${pl ? 'zmian' : 'changes'}${c.revision.undone ? (pl ? ' · cofnięta' : ' · undone') : ''}`) : no);
   add(pl ? 'Recenzja AI' : 'AI review', c.review && !c.review.error ? `${e(c.review.at || '')}${c.review.stale ? ` (${pl ? 'nieaktualna' : 'stale'})` : ''}` : no);
-  return `<details class="gc-meta"><summary>🧾 ${pl ? 'Metryczka raportu — skąd pochodzi każda część' : 'Report record — where each part comes from'}</summary><dl>${rows.join('')}</dl></details>`;
+  return `<details class="gc-meta"><summary>🧾 ${pl ? 'Metryczka raportu — skąd pochodzi każda część' : 'Report record — where each part comes from'}</summary><dl>${rows.join('')}</dl>${revisionHtml}</details>`;
 }

@@ -10,7 +10,7 @@
  * OCR is not perfect — the caller shows the preview so a person can check it.
  */
 
-import { redactPersonalData } from './file-intake.js?v=202612031710';
+import { redactPersonalData } from './file-intake.js?v=202612031724';
 
 const BASE = new URL('./vendor/tesseract/', import.meta.url).href;
 const MAX_SIDE = 2400;

@@ -1,8 +1,8 @@
 /**
  * GenCode® — „Gdzie się zgłosić”: przycisk, wybór województwa i lista poradni NFZ (dane z clinics.js).
  */
-import { PROVINCES, fetchClinics } from './clinics.js?v=202612031710';
-import { escapeHtml } from './sanitize.js?v=202612031710';
+import { PROVINCES, fetchClinics } from './clinics.js?v=202612031724';
+import { escapeHtml } from './sanitize.js?v=202612031724';
 
 /** "Where to go": NFZ genetic clinics for the chosen voivodeship, loaded only after the button is pressed. */
 export function initClinics(app) {
