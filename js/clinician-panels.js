@@ -2,10 +2,10 @@
  * GenCode® — clinician-only panels: "Zalecenia poradni — dalsze postępowanie" and "Publikacje (PubMed)".
  * Both are hidden in the patient view (CSS: body[data-role="patient"], body[data-audience="patient"]).
  */
-import { clinicPlan, caseTopic, GUIDELINES } from './clinic-plan.js?v=202612031619';
-import { PUB_TABS, PUB_SORTS, DEFAULT_SORT, fetchPublications, fetchAbstract, pubmedSearchUrl, typeLabel, cleanTerms } from './publications.js?v=202612031619';
-import { redactPersonalData } from './file-intake.js?v=202612031619';
-import { escapeHtml as esc } from './sanitize.js?v=202612031619';
+import { clinicPlan, caseTopic, GUIDELINES } from './clinic-plan.js?v=202612031621';
+import { PUB_TABS, PUB_SORTS, DEFAULT_SORT, fetchPublications, fetchAbstract, pubmedSearchUrl, typeLabel, cleanTerms } from './publications.js?v=202612031621';
+import { redactPersonalData } from './file-intake.js?v=202612031621';
+import { escapeHtml as esc } from './sanitize.js?v=202612031621';
 
 const TAB_LABEL = {
   newest: ['Nowe doniesienia', 'New reports'],
@@ -127,7 +127,9 @@ export async function loadPubs(app, tab, sort) {
     if (my !== seq) return;
     const more = r.query ? `<a href="${esc(pubmedSearchUrl(r.query, sort))}" target="_blank" rel="noopener">${en ? 'Open the full search in PubMed' : 'Otwórz pełne wyszukiwanie w PubMed'} (${r.total.toLocaleString(en ? 'en' : 'pl')})</a>` : '';
     if (!r.items.length) { out.innerHTML = `<p class="gc-pubs-note">${en ? 'No publications found for this query.' : 'Brak publikacji dla tego zapytania.'} ${more}</p>`; return; }
-    const head = sort === 'cited'
+    const head = sort === 'cited' && !r.citesOk
+      ? (en ? 'Citation counts are unavailable right now (NIH iCite did not answer) — shown by relevance.' : 'Liczby cytowań są teraz niedostępne (NIH iCite nie odpowiada) — pokazano według trafności.')
+      : sort === 'cited'
       ? (en ? 'Ranked by citation count (NIH iCite) among the 200 most relevant PubMed records.' : 'Według liczby cytowań (NIH iCite) spośród 200 najtrafniejszych rekordów PubMed.')
       : sort === 'date' ? (en ? 'Newest first.' : 'Od najnowszych.') : (en ? 'Most relevant first.' : 'Od najtrafniejszych.');
     out.innerHTML = `<p class="gc-pubs-note">${head} ${more}</p><ol class="gc-pubs-ol">${r.items.map((p) => `<li>

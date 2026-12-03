@@ -7,7 +7,7 @@
  * Bez parametru role aplikacja działa jak dotąd (przypadki demonstracyjne z linków ?case=…).
  */
 
-import { sanitizeUntrustedCase } from './sanitize.js?v=202612031619';
+import { sanitizeUntrustedCase } from './sanitize.js?v=202612031621';
 
 const MY_CASES_KEY = 'gencode_my_cases_v1';
 const ROLE_KEY = 'gencode_role_v1';

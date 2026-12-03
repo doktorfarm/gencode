@@ -110,8 +110,10 @@ export async function fetchPublications(tab, topic, { signal, sort, terms = '', 
     const j = await ncbi(`esummary.fcgi?db=pubmed&retmode=json&id=${ids.join(',')}`, signal);
     items = ids.map((id) => j.result?.[id]).filter(Boolean).map((x) => shapeSummary(x, cites));
   }
-  const out = { query, total, items, sort };
-  cache.set(key, out);
+  // no counts at all = iCite did not answer: say so instead of an order that only looks like 'most cited'
+  const citesOk = Object.keys(cites).length > 0 || !ids.length;
+  const out = { query, total, items, sort, citesOk };
+  if (citesOk) cache.set(key, out);
   return out;
 }
 

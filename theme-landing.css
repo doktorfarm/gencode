@@ -1039,3 +1039,4 @@ body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-work
   body.gc-tabbed:not([data-gc-tab="result"]) .mydna-glass-screen { min-height: 0 !important; height: auto !important; }
   body.gc-tabbed:not([data-gc-tab="result"]) .mydna-main-area { min-height: 0 !important; }
 }
+@media (max-width: 1200px) { .gc-ct-case { display: none; } }
