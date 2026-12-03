@@ -923,3 +923,4 @@ body.mydna-body .audience-bar #active-domain-badge,
 body.mydna-body .audience-bar #active-case-badge {
   max-width: min(100%, 520px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle;
 }
+body.mydna-body .audience-bar .badge[hidden] { display: none !important; }
