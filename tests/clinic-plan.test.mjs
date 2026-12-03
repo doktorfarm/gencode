@@ -54,12 +54,14 @@ describe('PubMed', () => {
   });
   test('zapytania dla zakładek', () => {
     const t = { gene: 'PTEN', disease: 'Cowden syndrome' };
-    assert.equal(pubQuery('cited', t), '(PTEN[tiab] OR "Cowden syndrome"[tiab])');
+    assert.equal(pubQuery('cited', t), '("Cowden syndrome"[tiab] OR (PTEN[tiab] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab])))');
+    assert.match(pubQuery('cited', { gene: 'PTEN', disease: '' }), /^\(PTEN\[tiab\] AND \(germline/);
     assert.match(pubQuery('newest', t), /hasabstract$/);
     assert.match(pubQuery('treatment', t, 2026), /"2016"\[dp\] : "3000"\[dp\]/);
     assert.match(pubQuery('guidelines', t), /practice guideline\[pt\].*GeneReviews\[book\]/);
     assert.equal(pubQuery('newest', { gene: '', disease: '' }), '');
     assert.match(pubmedSearchUrl('PTEN[tiab]', 'newest'), /sort=date$/);
+    assert.equal(pubQuery('cited', { gene: '', disease: 'Cowden syndrome' }), '"Cowden syndrome"[tiab]');
   });
   test('rekord esummary → wpis listy (bez HTML w tytule, cytowania z iCite)', () => {
     const p = shapeSummary({ uid: '123', title: 'A <i>PTEN</i> study', authors: [{ name: 'Kowalski J' }, { name: 'Nowak A' }], source: 'Genet Med', pubdate: '2024 Jan', pubtype: ['Journal Article', 'Practice Guideline'] }, { 123: 42 });

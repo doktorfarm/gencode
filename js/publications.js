@@ -13,9 +13,11 @@ export const PUB_TABS = ['newest', 'cited', 'treatment', 'guidelines'];
 
 /** PubMed query for a tab ('' when there is nothing to search for). */
 export function pubQuery(tab, { gene, disease }, year = new Date().getFullYear()) {
-  const parts = [gene && `${gene}[tiab]`, disease && `"${disease}"[tiab]`].filter(Boolean);
-  if (!parts.length) return '';
-  const core = parts.length > 1 ? `(${parts.join(' OR ')})` : parts[0];
+  if (!gene && !disease) return '';
+  // a gene name alone also finds tumour (somatic) biology — keep the gene to its hereditary context
+  const g = gene && `(${gene}[tiab] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab]))`;
+  const d = disease && `"${disease}"[tiab]`;
+  const core = g && d ? `(${d} OR ${g})` : g || d;
   if (tab === 'newest') return `${core} AND hasabstract`;
   if (tab === 'treatment') return `${core} AND (therapy[sh] OR treatment[tiab] OR therapeutic[tiab] OR management[tiab] OR surveillance[tiab]) AND ("${year - 10}"[dp] : "3000"[dp])`;
   if (tab === 'guidelines') return `${core} AND (guideline[pt] OR practice guideline[pt] OR consensus[ti] OR recommendation*[ti] OR GeneReviews[book])`;
