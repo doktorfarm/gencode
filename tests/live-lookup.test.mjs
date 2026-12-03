@@ -466,6 +466,10 @@ describe('karta pacjenta z reguł (gdy AI jej nie napisało)', () => {
     assert.match(dx[2].text.pl, /OMIM #158350/);
     const c2 = applyLiveData(offline('Gen PTEN c.955_958del.'), PT());
     assert.doesNotMatch(c2.patientCard.sections[0].items[1].text.pl, /nieustal/, 'bez „(nieustalona)” w genotypie');
+    // older saved case without a sheet: rebuilt from the stored database check when it is opened
+    delete c2.patientCard;
+    L.ensurePatientCard(c2, c2.live);
+    assert.equal(c2.patientCard?.sections?.length, 6);
     assert.match(c.patientCard.sections[3].items[1].text.pl, /50%/);
     assert.match(c.patientCard.footer.pl, /bez AI/);
   });

@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030756';
-import { toEn } from './report-en.js?v=202612030756';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030759';
+import { toEn } from './report-en.js?v=202612030759';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1665,7 +1665,8 @@ function verifyCardCodes(c) {
  * with what the rules and the database check know; everything else is left to the clinical geneticist.
  * A sheet built here is marked `byRules` and rebuilt on every database check; an AI-written sheet is never replaced.
  */
-function ensurePatientCard(c, live) {
+/** Written information sheet from the app's rules when the AI wrote none (also for older saved cases). */
+export function ensurePatientCard(c, live) {
   if (c.patientCard && !c.patientCard.byRules) return;
   if (!(live.kind === 'small' || live.kind === 'cnv')) return;
   const sci = c.scienceAnalysis || {};

@@ -9,21 +9,21 @@
  * - Clearly separates Observed Findings vs. Inferred Interpretations, Pathogenicity vs. Diagnosis, and Uncertainty
  */
 
-import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612030756';
-import { renderPedigreeSVG } from './pedigree.js?v=202612030756';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612030756';
+import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612030759';
+import { renderPedigreeSVG } from './pedigree.js?v=202612030759';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612030759';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=202612030756';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612030756';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612030756';
-import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612030756';
-import { liveLookup, applyLiveData } from './live-lookup.js?v=202612030756';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612030756';
-import { requestReview, reviewAvailable } from './review.js?v=202612030756';
-import { redactImage } from './image-redact.js?v=202612030756';
-import { UI_TRANSLATIONS } from './ui-text.js?v=202612030756';
-import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612030756';
-import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612030756';
+import { installRoles } from './roles.js?v=202612030759';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612030759';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612030759';
+import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612030759';
+import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612030759';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612030759';
+import { requestReview, reviewAvailable } from './review.js?v=202612030759';
+import { redactImage } from './image-redact.js?v=202612030759';
+import { UI_TRANSLATIONS } from './ui-text.js?v=202612030759';
+import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612030759';
+import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612030759';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 // release tag of this app build (the ?v= of app.js) — written into each case's "metryczka"
@@ -937,6 +937,10 @@ class ClinicalGeneticsWorkspace {
         } catch (e) { /* storage blocked */ }
       }
     }
+    // older saved cases (analysed before the rule-based sheet existed): build the sheet from the stored database check
+    if (!CASES_DATA[caseData.id] && !caseData.patientCard && caseData.live?.kind) {
+      try { ensurePatientCard(caseData, caseData.live); } catch (e) { /* leave the case as it is */ }
+    }
     // An uploaded result says nothing about which parent passed the variant on: open the family view on
     // "not yet tested" (both parents to be tested). Scenario A/B buttons still switch it. Demo cases keep A.
     const isDemo = Boolean(CASES_DATA[caseData.id]);
@@ -1359,6 +1363,13 @@ class ClinicalGeneticsWorkspace {
     const wrap = document.getElementById('patient-card-section');
     if (!wrap) return;
     const pc = this.activeCase?.patientCard;
+    // shortcut at the top of the report: the sheet sits below the plain-language report and is easy to miss
+    const go = document.getElementById('btn-goto-pcard');
+    if (go) {
+      go.hidden = !pc;
+      const lbl = go.querySelector('span');
+      if (lbl) lbl.textContent = this.lang === 'pl' ? 'Karta informacyjna' : 'Information sheet';
+    }
     if (!pc) {
       wrap.hidden = true;
       return;
