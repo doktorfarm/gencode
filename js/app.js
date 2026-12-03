@@ -9,23 +9,23 @@
  * - Clearly separates Observed Findings vs. Inferred Interpretations, Pathogenicity vs. Diagnosis, and Uncertainty
  */
 
-import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612031657';
-import { renderPedigreeSVG } from './pedigree.js?v=202612031657';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031657';
+import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612031710';
+import { renderPedigreeSVG } from './pedigree.js?v=202612031710';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031710';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=202612031657';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612031657';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612031657';
-import { renderClinicPlan, resetPubs } from './clinician-panels.js?v=202612031657';
-import { initCaseTabs, renderCaseTabs } from './case-tabs.js?v=202612031657';
-import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612031657';
-import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612031657';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612031657';
-import { requestReview, reviewAvailable } from './review.js?v=202612031657';
-import { redactImage } from './image-redact.js?v=202612031657';
-import { UI_TRANSLATIONS } from './ui-text.js?v=202612031657';
-import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612031657';
-import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612031657';
+import { installRoles } from './roles.js?v=202612031710';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612031710';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612031710';
+import { renderClinicPlan, resetPubs } from './clinician-panels.js?v=202612031710';
+import { initCaseTabs, renderCaseTabs } from './case-tabs.js?v=202612031710';
+import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612031710';
+import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612031710';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612031710';
+import { requestReview, reviewAvailable, requestRevision, applyRevision, reviseAvailable } from './review.js?v=202612031710';
+import { redactImage } from './image-redact.js?v=202612031710';
+import { UI_TRANSLATIONS } from './ui-text.js?v=202612031710';
+import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612031710';
+import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612031710';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 // release tag of this app build (the ?v= of app.js) — written into each case's "metryczka"
@@ -178,6 +178,12 @@ class ClinicalGeneticsWorkspace {
       this.refreshAiBox();
       if (e.target.checked && input && !input.value) input.focus();
     });
+    // the review-and-correct step: the doctor's choice is remembered (on by default)
+    const rev = document.getElementById('ai-revise');
+    if (rev) {
+      try { rev.checked = localStorage.getItem('gencode_ai_revise_v1') !== '0'; } catch (e) { /* storage blocked */ }
+      rev.addEventListener('change', () => { try { localStorage.setItem('gencode_ai_revise_v1', rev.checked ? '1' : '0'); } catch (e) { /* storage blocked */ } });
+    }
     document.getElementById('custom-case-textarea')?.addEventListener('input', () => {
       if (this.uploadedImageBase64) this.resetCaseFileState();
       const rev = document.getElementById('case-review');
@@ -560,6 +566,8 @@ class ClinicalGeneticsWorkspace {
     const useAi = document.getElementById('ai-use')?.checked ?? true;
     const wrap = document.getElementById('ai-code-wrap');
     if (wrap) wrap.hidden = !useAi;
+    const rw = document.getElementById('ai-revise-wrap');
+    if (rw) { rw.hidden = true; if (useAi) reviseAvailable().then((ok) => { rw.hidden = !ok; }).catch(() => {}); }
     if (!useAi) { status.textContent = dict.ai_off_hint; status.classList.remove('is-warn'); return; }
     const code = input.value.trim();
     if (!code) { status.textContent = dict.ai_code_hint; status.classList.remove('is-warn'); return; }
@@ -682,7 +690,14 @@ class ClinicalGeneticsWorkspace {
       }
       if (sourceText && !analyzedCase.rawText?.pl) analyzedCase.rawText = { pl: sourceText, en: sourceText };
       await this.runLiveLookup(analyzedCase, runBtnLabel);
-      // the reviewer panel is paid per use — it runs only from its button in the evidence card
+      // review + correction by Claude Opus 5.5 before the report is shown (opt-in box in the AI section, paid per use)
+      if (analyzedCase.analysisSource === 'ai' && document.getElementById('ai-revise')?.checked && !document.getElementById('ai-revise-wrap')?.hidden) {
+        if (runBtnLabel) runBtnLabel.textContent = this.lang === 'pl' ? 'Recenzja i korekta raportu (Claude Opus 5.5)… do 2 min' : 'Reviewing and correcting the report (Claude Opus 5.5)… up to 2 min';
+        const rv = await requestRevision(analyzedCase);
+        if (rv.ok) applyRevision(analyzedCase, rv);
+        else analyzedCase.revision = { error: rv.error, at: new Date().toISOString().slice(0, 16).replace('T', ' ') };
+      }
+      // the three-reviewer panel is paid per use — it runs only from its button in the evidence card
       this.closeCaseModal();
       this.uploadedImageBase64 = null;
       this.uploadedImageMimeType = null;

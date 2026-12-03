@@ -1150,3 +1150,12 @@ body.mydna-body .gc-test-badge { color: #92400E; background: #FEF3C7; border-col
 body.mydna-body .gc-feedback-btn { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
 body.mydna-body .gc-feedback-btn:hover { background: #FEF3C7; color: #78350F; }
 @media (max-width: 760px) { .gc-ct-tabs .gc-ct-ico { display: none; } }
+
+/* correction before showing (Claude Opus 5.5) */
+.gc-rz > summary { cursor: pointer; list-style: none; }
+.gc-rz > summary::-webkit-details-marker { display: none; }
+.gc-rz > summary b { color: #1E7F66; }
+.gc-rz-before { color: #8A3B3B; text-decoration: line-through; text-decoration-color: rgba(138,59,59,.45); }
+.gc-rz-after { color: #1E7F66; }
+.gc-rz .btn-outline-pill { margin-top: 8px; }
+.gc-ai-revise { margin-top: 6px; }

@@ -18,6 +18,8 @@
  *   POST /review  { report, facts, roles? } → { verdict, summary, issues[] } or, with roles
  *                 (kliniczny | laboratoryjny | pacjent), { panel: [ {role, name, verdict, summary, issues[]} ] } — Claude Opus 5.5 checks the AI-written
  *                                          report against the database facts (cached 30 days per identical input)
+ *   POST /revise  { report, facts } → { verdict, summary, changes[], revised } — Claude Opus 5.5 reviews the report from the three
+ *                 perspectives at once AND returns the corrected texts (the app shows the corrected report; cached 30 days)
  *
  * Responses are cached at the Cloudflare edge (OMIM 7 days, NCBI 1 day) to stay well inside OMIM/NCBI limits.
  */
@@ -168,6 +170,112 @@ async function runReview(env, ctx, payload, role) {
   return { status: 200, body: out };
 }
 
+/* ---------------- /revise — review and correct in one step (before the report is shown) ---------------- */
+const BI = { type: 'object', additionalProperties: false, required: ['pl', 'en'], properties: { pl: { type: 'string' }, en: { type: 'string' } } };
+const BI_LIST = { type: 'object', additionalProperties: false, required: ['pl', 'en'], properties: { pl: { type: 'array', items: { type: 'string' } }, en: { type: 'array', items: { type: 'string' } } } };
+const REVISE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['verdict', 'summary', 'changes', 'revised'],
+  properties: {
+    verdict: { type: 'string', enum: ['zgodny', 'uwagi', 'istotne_bledy'] },
+    summary: { type: 'string' },
+    changes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['severity', 'perspective', 'where', 'before', 'after', 'reason'],
+        properties: {
+          severity: { type: 'string', enum: ['wysoka', 'srednia', 'niska'] },
+          perspective: { type: 'string', enum: ['kliniczny', 'laboratoryjny', 'pacjent'] },
+          where: { type: 'string' },
+          before: { type: 'string' },
+          after: { type: 'string' },
+          reason: { type: 'string' }
+        }
+      }
+    },
+    revised: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['title', 'classification', 'clinicalConclusion', 'reasoning', 'observed', 'inferred', 'patientSummary', 'patientHeredity', 'patientSteps'],
+      properties: {
+        title: BI,
+        classification: BI,
+        clinicalConclusion: BI,
+        reasoning: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['title', 'points'], properties: { title: BI, points: BI_LIST } } },
+        observed: BI,
+        inferred: BI,
+        patientSummary: BI,
+        patientHeredity: BI,
+        patientSteps: BI_LIST
+      }
+    }
+  }
+};
+const REVISE_SYSTEM = `${REVIEW_SYSTEM}
+
+TRYB: RECENZJA I KOREKTA PRZED POKAZANIEM. Raport zobaczy lekarz dopiero po Twojej korekcie.
+Oceniasz go jednocześnie z trzech perspektyw: genetyka klinicznego, diagnosty laboratoryjnego i specjalisty komunikacji z pacjentem.
+Potem zwracasz POPRAWIONE teksty w "revised" — wszystkie pola, także te bez zmian (wtedy przepisz je dosłownie).
+
+Zasady korekty:
+- Poprawiaj tylko to, co jest błędne, bez pokrycia w "facts" / "fromLaboratoryReport" albo nadmiernie pewne. Nie przepisuj stylu; zachowaj strukturę, kolejność i długość (± 20%).
+- Nie dodawaj faktów spoza danych wejściowych (żadnych nowych liczb, nazw zespołów, badań, identyfikatorów). Jeśli czegoś brakuje, napisz neutralnie, że ocenę przeprowadzi lekarz genetyk.
+- Tytuł: nazywa wynik (gen, klasa, spektrum choroby), nie rozpoznanie — chyba że laboratorium w "fromLaboratoryReport" samo pisze o potwierdzeniu rozpoznania; wtedy przypisz to laboratorium.
+- Klasyfikacja: "wg laboratorium" tylko gdy wynik ją podaje; w przeciwnym razie podaj klasę ClinVar z faktów (z gwiazdkami i numerem) albo napisz, że wynik jej nie podaje.
+- Ryzyko w rodzinie: 50% dotyczy każdego dziecka nosiciela w AD; ryzyko rodzeństwa zależy od wyniku rodziców. O badaniu małoletnich decyduje lekarz genetyk.
+- Teksty dla pacjenta: prosty język, terminy wyjaśnione w nawiasie, bez straszenia i bez pewności choroby, odesłanie do lekarza genetyka.
+- Punkt zaczynający się od "Dane z baz (na żywo" przepisz bez zmian.
+- "en": wierne tłumaczenie poprawionego "pl" na angielski (jeśli pole "en" było puste, przetłumacz "pl").
+- "changes": jedna pozycja na każdą faktyczną zmianę (before = fragment przed, after = po, reason = fakt, który ją uzasadnia). Bez zmian = pusta lista i verdict "zgodny".
+- verdict i summary opisują raport PRZED korektą.`;
+
+async function runRevise(env, ctx, payload) {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const key = new Request(`https://gencode-review.cache/revise/${await sha256Hex(REVIEW_MODEL + 'revise1' + payload)}`);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return { status: 200, body: { ...(await hit.json()), cached: true } };
+  }
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2026-10-21',
+      'anthropic-beta': 'server-side-fallback-2026-07-01'
+    },
+    body: JSON.stringify({
+      model: REVIEW_MODEL,
+      max_tokens: 32000,
+      fallbacks: 'default',
+      output_config: { effort: env.REVIEW_EFFORT || 'medium', format: { type: 'json_schema', schema: REVISE_SCHEMA } },
+      system: REVISE_SYSTEM,
+      messages: [{ role: 'user', content: `Zrecenzuj i popraw raport. Dane wejściowe (JSON):\n${payload}` }]
+    })
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) {
+    const msg = String(j?.error?.message || '');
+    const code = /credit balance|billing|purchase credits/i.test(msg) ? 'no_credits' : r.status === 401 ? 'bad_key' : r.status === 429 ? 'rate_limited' : r.status === 529 || r.status >= 500 ? 'overloaded' : 'anthropic_upstream';
+    return { status: 502, body: { error: code, status: r.status, message: msg.slice(0, 160) } };
+  }
+  if (j.stop_reason === 'refusal') return { status: 422, body: { error: 'refusal' } };
+  if (j.stop_reason === 'max_tokens') return { status: 502, body: { error: 'truncated' } };
+  const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let out;
+  try {
+    out = JSON.parse(text);
+  } catch (e) {
+    return { status: 502, body: { error: 'bad_output' } };
+  }
+  out = { ...out, model: j.model || REVIEW_MODEL, usage: { input: j.usage?.input_tokens || 0, output: j.usage?.output_tokens || 0 } };
+  if (cache) ctx?.waitUntil?.(cache.put(key, new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${REVIEW_TTL}` } })));
+  return { status: 200, body: out };
+}
+
 /**
  * The review is paid per use, so it needs the same access code as the AI analysis.
  * Checked against (1) secret ACCESS_CODES on this worker, or (2) the gencode-ai worker through a
@@ -185,7 +293,7 @@ async function codeAllowed(code, env) {
   return null; // not configured
 }
 
-async function handleReview(request, env, ctx) {
+async function handleReview(request, env, ctx, mode = 'review') {
   if (!env.ANTHROPIC_API_KEY) return { status: 503, body: { error: 'review_not_configured' } };
   const ok = await codeAllowed((request.headers.get('x-access-code') || '').trim(), env);
   if (ok === null) return { status: 503, body: { error: 'code_check_not_configured' } };
@@ -209,6 +317,11 @@ async function handleReview(request, env, ctx) {
   }
   if (!input || typeof input.report !== 'object' || typeof input.facts !== 'object') return { status: 400, body: { error: 'report_and_facts_required' } };
   const payload = JSON.stringify({ facts: input.facts, report: input.report });
+  if (mode === 'revise') {
+    const rv = await runRevise(env, ctx, payload);
+    if (counted && rv.status === 200 && !rv.body.cached) await env.USAGE.put(counted.key, String(counted.used + 1), { expirationTtl: 172800 });
+    return rv;
+  }
   // panel: { roles: ['kliniczny','laboratoryjny','pacjent'] } → three reviews in parallel
   if (Array.isArray(input.roles) && input.roles.length) {
     const roles = [...new Set(input.roles.filter((r) => REVIEW_ROLES[r]))].slice(0, 3);
@@ -325,10 +438,10 @@ export default {
         headers: okOrigin ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-access-code', 'access-control-max-age': '86400', vary: 'Origin' } : {}
       });
     }
-    if (request.method === 'POST' && url.pathname === '/review') {
+    if (request.method === 'POST' && (url.pathname === '/review' || url.pathname === '/revise')) {
       if (!okOrigin) return json({ error: 'origin_not_allowed' }, 403, null);
       try {
-        const out = await handleReview(request, env, ctx);
+        const out = await handleReview(request, env, ctx, url.pathname === '/revise' ? 'revise' : 'review');
         return json(out.body, out.status, origin);
       } catch (e) {
         return json({ error: 'worker_error', message: String((e && e.message) || e).slice(0, 200) }, 500, origin);
@@ -336,7 +449,7 @@ export default {
     }
     if (request.method !== 'GET') return json({ error: 'method' }, 405, okOrigin ? origin : null);
     if (url.pathname === '/health') {
-      return json({ omim: Boolean(env.OMIM_API_KEY), ncbi: Boolean(env.NCBI_API_KEY), review: Boolean(env.ANTHROPIC_API_KEY), allowed: okOrigin }, 200, okOrigin ? origin : origin || null);
+      return json({ omim: Boolean(env.OMIM_API_KEY), ncbi: Boolean(env.NCBI_API_KEY), review: Boolean(env.ANTHROPIC_API_KEY), revise: Boolean(env.ANTHROPIC_API_KEY), allowed: okOrigin }, 200, okOrigin ? origin : origin || null);
     }
     // Data endpoints answer only to the GenCode website (and localhost for development)
     if (!okOrigin) return json({ error: 'origin_not_allowed' }, 403, null);

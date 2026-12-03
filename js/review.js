@@ -5,9 +5,9 @@
  * No file, no personal data fields; the lines go through the personal-data removal again.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612031657';
-import { proxyState } from './live-lookup.js?v=202612031657';
-import { redactPersonalData } from './file-intake.js?v=202612031657';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612031710';
+import { proxyState } from './live-lookup.js?v=202612031710';
+import { redactPersonalData } from './file-intake.js?v=202612031710';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
@@ -163,6 +163,128 @@ export async function requestReview(c) {
       costUsd: Math.round(ok.reduce((sum, p) => sum + costUsd(p.usage), 0) * 1000) / 1000,
       at
     };
+  } catch (e) {
+    return { error: e.name === 'AbortError' ? 'timeout' : 'network' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------- review + correction before the report is shown (POST /revise) ---------------- */
+const bi = (x) => (x && typeof x === 'object' ? { pl: cut(String(x.pl || ''), 1500), en: cut(String(x.en || ''), 1500) } : { pl: cut(String(x || ''), 1500), en: '' });
+const biList = (x, n = 6) => ({ pl: (x?.pl || []).slice(0, n).map((t) => cut(String(t), 600)), en: (x?.en || []).slice(0, n).map((t) => cut(String(t), 600)) });
+
+/** The texts that may be corrected, in both languages (the app's own parts — pedigree, risk numbers — are not sent for rewriting). */
+export function buildReviseReport(c) {
+  const v = c.variant || {};
+  const pr = c.patientReport || {};
+  const ip = c.integrityAndProvenance || {};
+  return {
+    writtenBy: c.analysisSource === 'ai' ? 'AI (Gemini)' : 'reguły aplikacji (offline)',
+    variantAsWritten: { gene: v.gene, hgvs_c: v.hgvs_c, hgvs_p: v.hgvs_p },
+    inheritanceShown: cut(pl(c.inheritanceMode), 400),
+    title: bi(c.title),
+    classification: bi(v.classification),
+    clinicalConclusion: bi(c.q2Analysis?.verdictBanner),
+    reasoning: (c.q2Analysis?.cards || []).slice(0, 4).map((k) => ({ title: bi(k.title), points: biList(k.points) })),
+    observed: bi(ip.observedFinding),
+    inferred: bi(ip.inferredInterpretation),
+    patientSummary: bi(pr.summary),
+    patientHeredity: bi(pr.hereditaryExplanation),
+    patientSteps: biList(pr.simpleSteps),
+    familyPlan: buildReport(c).familyPlan
+  };
+}
+
+/** Is the review-and-correct step available on the worker? */
+export async function reviseAvailable() {
+  const h = await proxyState();
+  return Boolean(h && h.revise && h.allowed !== false);
+}
+
+const okText = (x) => x && typeof x.pl === 'string' && x.pl.trim().length > 1;
+const okList = (x) => x && Array.isArray(x.pl) && x.pl.some((t) => String(t).trim());
+const DB_POINT = /^Dane z baz \(na żywo/;
+
+/**
+ * Puts the corrected texts into the case; keeps what was replaced (c.revision.original) so the doctor can compare.
+ * Empty or missing fields keep the original text. Returns the case.
+ */
+export function applyRevision(c, res) {
+  const r = res?.revised;
+  if (!r) return c;
+  const original = {};
+  const put = (key, get, set, val, ok = okText) => {
+    if (!ok(val)) return;
+    const before = get();
+    original[key] = before === undefined ? null : JSON.parse(JSON.stringify(before));
+    set({ pl: val.pl, en: val.en || (before && before.en) || '' });
+  };
+  c.variant ||= {};
+  c.q2Analysis ||= {};
+  c.integrityAndProvenance ||= {};
+  c.patientReport ||= {};
+  put('title', () => c.title, (x) => { c.title = x; }, r.title);
+  put('classification', () => c.variant.classification, (x) => { c.variant.classification = x; }, r.classification);
+  put('verdictBanner', () => c.q2Analysis.verdictBanner, (x) => { c.q2Analysis.verdictBanner = x; }, r.clinicalConclusion);
+  put('observed', () => c.integrityAndProvenance.observedFinding, (x) => { c.integrityAndProvenance.observedFinding = x; }, r.observed);
+  put('inferred', () => c.integrityAndProvenance.inferredInterpretation, (x) => { c.integrityAndProvenance.inferredInterpretation = x; }, r.inferred);
+  put('patientSummary', () => c.patientReport.summary, (x) => { c.patientReport.summary = x; }, r.patientSummary);
+  put('patientHeredity', () => c.patientReport.hereditaryExplanation, (x) => { c.patientReport.hereditaryExplanation = x; }, r.patientHeredity);
+  put('patientSteps', () => c.patientReport.simpleSteps, (x) => { c.patientReport.simpleSteps = x; }, r.patientSteps, okList);
+  const cards = c.q2Analysis.cards || [];
+  (Array.isArray(r.reasoning) ? r.reasoning : []).slice(0, Math.min(4, cards.length)).forEach((k, i) => {
+    const card = cards[i];
+    put(`card${i}.title`, () => card.title, (x) => { card.title = x; }, k?.title);
+    if (okList(k?.points)) {
+      // the live database sentence is the app's, never the model's: keep it first and unchanged
+      const db = (card.points?.pl || []).find((t) => DB_POINT.test(t));
+      const dbEn = (card.points?.en || []).find((t) => /^Database data \(live/.test(t));
+      const pts = { pl: k.points.pl.filter((t) => !DB_POINT.test(t)), en: (k.points.en || []).filter((t) => !/^Database data \(live/.test(t)) };
+      if (db) { pts.pl.unshift(db); if (dbEn) pts.en.unshift(dbEn); }
+      put(`card${i}.points`, () => card.points, (x) => { card.points = x; }, pts, okList);
+    }
+  });
+  c.revision = {
+    verdict: res.verdict,
+    summary: String(res.summary || ''),
+    changes: (Array.isArray(res.changes) ? res.changes.slice(0, 30) : []).map((x) => ({ severity: x.severity, perspective: x.perspective, where: String(x.where || ''), before: String(x.before || ''), after: String(x.after || ''), reason: String(x.reason || '') })),
+    model: res.model || 'claude-opus-5-5',
+    cached: !!res.cached,
+    costUsd: res.usage && !res.cached ? Math.round(costUsd({ input: +res.usage.input || 0, output: +res.usage.output || 0 }) * 1000) / 1000 : 0,
+    at: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    original
+  };
+  return c;
+}
+
+/** Brings back the texts from before the correction (the doctor's choice). */
+export function undoRevision(c) {
+  const o = c.revision?.original;
+  if (!o) return c;
+  const set = { title: (x) => { c.title = x; }, classification: (x) => { c.variant.classification = x; }, verdictBanner: (x) => { c.q2Analysis.verdictBanner = x; }, observed: (x) => { c.integrityAndProvenance.observedFinding = x; }, inferred: (x) => { c.integrityAndProvenance.inferredInterpretation = x; }, patientSummary: (x) => { c.patientReport.summary = x; }, patientHeredity: (x) => { c.patientReport.hereditaryExplanation = x; }, patientSteps: (x) => { c.patientReport.simpleSteps = x; } };
+  for (const [k, v] of Object.entries(o)) {
+    const m = k.match(/^card(\d)\.(title|points)$/);
+    if (m) { const card = c.q2Analysis?.cards?.[+m[1]]; if (card) card[m[2]] = v; } else set[k]?.(v);
+  }
+  c.revision = { ...c.revision, undone: true, original: null };
+  return c;
+}
+
+/** Review + correction by Claude Opus 5.5. { ok, ...result } or { error }. */
+export async function requestRevision(c, { timeoutMs = 240000 } = {}) {
+  if (!(await reviseAvailable())) return { error: 'unavailable' };
+  let code = '';
+  try { code = localStorage.getItem('gencode_ai_code_v1') || ''; } catch (e) { /* storage blocked */ }
+  if (!code) return { error: 'no_code' };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${OMIM_PROXY_URL.replace(/\/$/, '')}/revise`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': code }, body: JSON.stringify({ facts: buildFacts(c), report: buildReviseReport(c) }), signal: ctl.signal });
+    const j = await r.json().catch(() => ({ error: 'bad_json' }));
+    if (!r.ok) return { error: j.error || `http_${r.status}` };
+    if (!j.revised) return { error: 'bad_output' };
+    return { ok: true, ...j };
   } catch (e) {
     return { error: e.name === 'AbortError' ? 'timeout' : 'network' };
   } finally {

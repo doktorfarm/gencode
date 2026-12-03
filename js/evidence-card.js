@@ -2,11 +2,11 @@
  * GenCode® — karta „Podsumowanie dowodów”: źródło każdej informacji (baza / wynik / AI / wywnioskowane),
  * przyciski (udostępnij, drukuj, sprawdź w bazach, tłumaczenie AI, panel recenzentów) i wynik recenzji.
  */
-import { CASES_DATA } from '../data/cases.js?v=202612031657';
-import { escapeHtml } from './sanitize.js?v=202612031657';
-import { toEnWhole as toEn } from './report-en.js?v=202612031657';
-import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031657';
-import { requestReview, reviewAvailable } from './review.js?v=202612031657';
+import { CASES_DATA } from '../data/cases.js?v=202612031710';
+import { escapeHtml } from './sanitize.js?v=202612031710';
+import { toEnWhole as toEn } from './report-en.js?v=202612031710';
+import { aiProxyEnabled, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612031710';
+import { requestReview, reviewAvailable, undoRevision } from './review.js?v=202612031710';
 
 const AI_CODE_KEY = 'gencode_ai_code_v1';
 
@@ -191,6 +191,27 @@ export function renderEvidenceSummary(app) {
   }
   const canReview = app._reviewOK === true && !CASES_DATA[c.id];
 
+  // Review + correction before the report was shown (Claude Opus 5.5)
+  const rz = c.revision;
+  let revisionHtml = '';
+  if (rz && !rz.error) {
+    const PERS = { kliniczny: pl ? 'genetyk kliniczny' : 'clinical geneticist', laboratoryjny: pl ? 'diagnosta laboratoryjny' : 'laboratory', pacjent: pl ? 'komunikacja z pacjentem' : 'patient communication' };
+    const S = { wysoka: 'bad', srednia: 'warn', niska: 'low' };
+    const n = rz.changes.length;
+    const list = n ? `<ul class="gc-rev-list">${rz.changes.map((x) => `<li class="gc-rv-${S[x.severity] || 'low'}"><b>${esc(x.where)}</b> <span class="gc-ev-muted">(${esc(PERS[x.perspective] || x.perspective || '')})</span><div class="gc-rz-before">${pl ? 'Było' : 'Before'}: ${esc(x.before)}</div><div class="gc-rz-after">${pl ? 'Jest' : 'Now'}: ${esc(x.after)}</div><div class="gc-ev-muted">${pl ? 'Dlaczego' : 'Why'}: ${esc(x.reason)}</div></li>`).join('')}</ul>` : '';
+    const cost = rz.cached ? (pl ? ' • z pamięci (bez opłaty)' : ' • cached (free)') : rz.costUsd ? ` • ${pl ? 'koszt ok.' : 'cost approx.'} ${rz.costUsd.toFixed(2)} USD` : '';
+    revisionHtml = `<details class="gc-rev gc-rz" ${n ? '' : ''}>
+      <summary class="gc-rev-head"><b>${rz.undone ? (pl ? 'Korekta cofnięta — pokazany tekst sprzed korekty' : 'Correction undone — original text shown') : n ? (pl ? `✓ Sprawdzone i poprawione przed pokazaniem: ${n} ${n === 1 ? 'poprawka' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'poprawki' : 'poprawek'}` : `✓ Reviewed and corrected before showing: ${n} change(s)`) : (pl ? '✓ Sprawdzone przed pokazaniem: bez poprawek' : '✓ Reviewed before showing: no changes')}</b> <span class="gc-ev-muted">Claude Opus 5.5 • ${esc(rz.at || '')}${cost}</span></summary>
+      ${rz.summary ? `<div>${pl ? 'Przed korektą' : 'Before correction'}: ${esc(rz.summary)}</div>` : ''}
+      ${list}
+      ${rz.original && n ? `<button type="button" class="btn-outline-pill" data-ev="undo-revision">↩ ${pl ? 'Pokaż tekst sprzed korekty' : 'Show the text before correction'}</button>` : ''}
+      <div class="gc-ev-muted">${pl ? 'Korekta AI porównuje raport z danymi z baz i z tekstem wyniku; nie zastępuje oceny lekarza.' : 'AI correction against database facts and the report text; not a clinical opinion.'}</div>
+    </details>`;
+  } else if (rz && rz.error) {
+    const RZ = { unavailable: pl ? 'worker nie obsługuje jeszcze korekty (wdróż nową wersję gencode-omim)' : 'the worker does not support correction yet', no_code: pl ? 'brak kodu AI' : 'no AI code', bad_code: pl ? 'nieprawidłowy kod dostępu' : 'invalid access code', review_limit: pl ? 'dzienny limit recenzji wykorzystany' : 'daily review limit reached', timeout: pl ? 'przekroczony czas' : 'timeout', network: pl ? 'brak połączenia' : 'no connection', no_credits: pl ? 'brak środków na koncie Anthropic' : 'no Anthropic credits', overloaded: pl ? 'Anthropic chwilowo przeciążony' : 'overloaded' };
+    revisionHtml = `<div class="gc-rev"><span class="gc-ev-warn">${pl ? 'Korekta przed pokazaniem nie powiodła się' : 'Correction before showing failed'} (${esc(RZ[rz.error] || rz.error)}) — ${pl ? 'pokazany raport bez korekty.' : 'the report is shown uncorrected.'}</span></div>`;
+  }
+
   const when = live.checkedAt ? `${pl ? 'Bazy sprawdzone na żywo' : 'Databases checked live'}: ${esc(live.checkedAt)}` : (pl ? 'Nie sprawdzono w bazach' : 'Not checked in databases');
   box.innerHTML = `
     <div class="gc-ev-head">
@@ -199,6 +220,7 @@ export function renderEvidenceSummary(app) {
     </div>
     <div class="gc-ev-legend">${tag('db')} ${pl ? 'baza danych (na żywo)' : 'live database'} · ${tag('lab')} ${pl ? 'tekst wyniku' : 'report text'} · ${tag('ai')} ${pl ? 'napisane przez AI' : 'written by AI'} · ${tag('inferred')} ${pl ? 'wywnioskowane z opisu' : 'inferred from the text'}</div>${!pl && c.analysisSource === 'ai' && Object.keys(collectUntranslated(c)).length ? `<div class="gc-ev-warn">The narrative of this report (patient text, information sheet, reasoning) was written by the AI in Polish and is shown as written; database data, labels and the family plan are in English.</div>` : ''}
     <div class="gc-ev-rows">${rows.join('')}</div>
+    ${revisionHtml}
     ${reviewHtml}
     <div class="gc-ev-actions">
       ${canReview ? `<button type="button" class="btn-outline-pill" data-ev="review" title="${pl ? 'Trzech recenzentów AI (płatne, ok. 0,10–0,30 USD za przypadek; powtórka tego samego raportu bez opłaty)' : 'Three AI reviewers (paid, ~0.10–0.30 USD per case)'}">🔍 ${rv && !rv.error ? (pl ? 'Powtórz recenzję (panel Opus)' : 'Review again (Opus panel)') : (pl ? 'Panel recenzentów: Claude Opus 5.5' : 'Review panel: Claude Opus 5.5')}</button>` : ''}
@@ -238,6 +260,11 @@ export function renderEvidenceSummary(app) {
       btn.disabled = false;
       btn.textContent = `${pl ? 'Tłumaczenie nie powiodło się' : 'Translation failed'} (${err.code || 'error'})`;
     }
+  });
+  box.querySelector('[data-ev="undo-revision"]')?.addEventListener('click', () => {
+    undoRevision(c);
+    if (app.onCaseAnalyzed && !CASES_DATA[c.id]) app.onCaseAnalyzed(c); // save + re-render
+    else app.renderActiveCase();
   });
   box.querySelector('[data-ev="review"]')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -321,6 +348,7 @@ export function provenanceHtml(c, pl) {
   // afterwards
   const translated = c.analysisSource === 'ai' ? (m.translatedAt ? ok(`AI (${e(m.translatedAt)} UTC)`) : na(pl ? 'nieprzetłumaczony tekst AI' : 'AI text not translated')) : ok(pl ? 'reguły aplikacji' : 'app rules');
   add(pl ? 'Wersja angielska' : 'English version', translated);
+  add(pl ? 'Korekta przed pokazaniem' : 'Correction before showing', c.revision ? (c.revision.error ? bad(e(c.revision.error)) : `${ok(`Claude Opus 5.5 (${e(c.revision.at || '')} UTC)`)} · ${c.revision.changes.length} ${pl ? 'zmian' : 'changes'}${c.revision.undone ? (pl ? ' · cofnięta' : ' · undone') : ''}`) : no);
   add(pl ? 'Recenzja AI' : 'AI review', c.review && !c.review.error ? `${e(c.review.at || '')}${c.review.stale ? ` (${pl ? 'nieaktualna' : 'stale'})` : ''}` : no);
   return `<details class="gc-meta"><summary>🧾 ${pl ? 'Metryczka raportu — skąd pochodzi każda część' : 'Report record — where each part comes from'}</summary><dl>${rows.join('')}</dl></details>`;
 }

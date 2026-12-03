@@ -8,7 +8,7 @@
   <title>GenCode® Workspace</title>
   <meta name="theme-color" content="#1E2235">
 <meta name="color-scheme" content="light">
-<script src="./js/boot.js?v=202612031657"></script>
+<script src="./js/boot.js?v=202612031710"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1226'/%3E%3Ccircle cx='24' cy='24' r='9' fill='%233B82F6'/%3E%3Ccircle cx='42' cy='40' r='9' fill='%236A3DFF'/%3E%3Ccircle cx='20' cy='46' r='5' fill='%238B6BFF'/%3E%3Cpath d='M24 24L42 40' stroke='%23B8A6FF' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
 <meta property="og:type" content="website">
 <meta property="og:title" content="GenCode® Workspace">
@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=202612031657" />
-  <link rel="stylesheet" href="./theme-landing.css?v=202612031657" />
+  <link rel="stylesheet" href="./styles.css?v=202612031710" />
+  <link rel="stylesheet" href="./theme-landing.css?v=202612031710" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -1079,6 +1079,7 @@
             <label class="form-label" for="ai-code-input" data-i18n="ai_code_label">Kod dostępu do analizy AI (otrzymany od autora)</label>
             <input id="ai-code-input" type="password" class="form-input" autocomplete="off" spellcheck="false" maxlength="80" aria-describedby="ai-code-status">
             </div>
+            <label class="gc-ai-use gc-ai-revise" id="ai-revise-wrap" hidden><input id="ai-revise" type="checkbox" checked> <span data-i18n="ai_revise_label">Przed pokazaniem: recenzja i korekta raportu przez Claude Opus 5.5 (płatne, ok. 0,10–0,30 USD za przypadek; dodatkowo 1–2 min)</span></label>
             <small id="ai-code-status" class="gc-ai-status" aria-live="polite" data-i18n="ai_code_hint">Bez kodu działa uproszczona analiza lokalna w przeglądarce (bez karty dla pacjenta). Do AI wysyłaj tylko dane zanonimizowane.</small>
           </div>
         </div>
@@ -1121,8 +1122,8 @@
     <span class="scroll-up-text">Top</span>
   </button>
 
-  <script src="./js/ui-enhancements.js?v=202612031657" defer></script>
-  <script type="module" src="./js/app.js?v=202612031657"></script>
+  <script src="./js/ui-enhancements.js?v=202612031710" defer></script>
+  <script type="module" src="./js/app.js?v=202612031710"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">
