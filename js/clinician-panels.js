@@ -2,10 +2,10 @@
  * GenCode® — clinician-only panels: "Zalecenia poradni — dalsze postępowanie" and "Publikacje (PubMed)".
  * Both are hidden in the patient view (CSS: body[data-role="patient"], body[data-audience="patient"]).
  */
-import { clinicPlan, caseTopic, GUIDELINES } from './clinic-plan.js?v=202612031621';
-import { PUB_TABS, PUB_SORTS, DEFAULT_SORT, fetchPublications, fetchAbstract, pubmedSearchUrl, typeLabel, cleanTerms } from './publications.js?v=202612031621';
-import { redactPersonalData } from './file-intake.js?v=202612031621';
-import { escapeHtml as esc } from './sanitize.js?v=202612031621';
+import { clinicPlan, caseTopic, GUIDELINES } from './clinic-plan.js?v=202612031629';
+import { PUB_TABS, PUB_SORTS, DEFAULT_SORT, fetchPublications, fetchAbstract, pubmedSearchUrl, typeLabel, cleanTerms } from './publications.js?v=202612031629';
+import { redactPersonalData } from './file-intake.js?v=202612031629';
+import { escapeHtml as esc } from './sanitize.js?v=202612031629';
 
 const TAB_LABEL = {
   newest: ['Nowe doniesienia', 'New reports'],
@@ -132,7 +132,7 @@ export async function loadPubs(app, tab, sort) {
       : sort === 'cited'
       ? (en ? 'Ranked by citation count (NIH iCite) among the 200 most relevant PubMed records.' : 'Według liczby cytowań (NIH iCite) spośród 200 najtrafniejszych rekordów PubMed.')
       : sort === 'date' ? (en ? 'Newest first.' : 'Od najnowszych.') : (en ? 'Most relevant first.' : 'Od najtrafniejszych.');
-    out.innerHTML = `<p class="gc-pubs-note">${head} ${more}</p><ol class="gc-pubs-ol">${r.items.map((p) => `<li>
+    out.innerHTML = `<p class="gc-pubs-note"><b>${en ? 'Human studies only.' : 'Tylko badania u ludzi.'}</b> ${head} ${more}</p><ol class="gc-pubs-ol">${r.items.map((p) => `<li>
       <a href="${esc(p.url)}" target="_blank" rel="noopener" class="gc-pub-title">${esc(p.title)}</a>
       <div class="gc-pub-meta">${p.types.map((t) => `<span class="gc-pub-type">${esc(typeLabel(t, en))}</span>`).join('')}${esc([p.authors, p.source, p.year].filter(Boolean).join(' · '))} · PMID ${esc(p.pmid)}${p.cited != null ? ` · <b>${en ? 'citations' : 'cytowania'}: ${p.cited}</b>` : ''}</div>
       <details class="gc-pub-abs" data-pmid="${esc(p.pmid)}"><summary>${en ? 'Abstract' : 'Streszczenie'}</summary><div class="gc-pub-abs-body"></div></details>

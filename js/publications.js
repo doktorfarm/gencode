@@ -23,8 +23,19 @@ export function cleanTerms(t) {
   return String(t || '').replace(/[\u0000-\u001f<>{}\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
-/** PubMed query for a category ('' when there is nothing to search for). */
-export function pubQuery(tab, { gene, disease }, year = new Date().getFullYear(), { terms = '', scoped = true } = {}) {
+/**
+ * Human studies only: drops records indexed as animal-only (MeSH) and, for the newest records that are not indexed yet,
+ * titles about laboratory animals. Records about humans and animals together stay.
+ */
+export const HUMANS_ONLY = 'NOT (animals[mh] NOT humans[mh]) NOT (mice[ti] OR mouse[ti] OR murine[ti] OR rat[ti] OR rats[ti] OR zebrafish[ti] OR drosophila[ti] OR "C. elegans"[ti] OR canine[ti] OR porcine[ti] OR bovine[ti])';
+
+/** PubMed query for a category ('' when there is nothing to search for), limited to human studies. */
+export function pubQuery(tab, topic, year = new Date().getFullYear(), opts = {}) {
+  const q = baseQuery(tab, topic, year, opts);
+  return q ? `${q} ${HUMANS_ONLY}` : '';
+}
+
+function baseQuery(tab, { gene, disease }, year, { terms = '', scoped = true } = {}) {
   // a gene name alone also finds tumour (somatic) biology — keep the gene to its hereditary context
   const g = gene && `(${gene}[ti] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab]))`;
   const d = disease && `"${disease}"[tiab]`;

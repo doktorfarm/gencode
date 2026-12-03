@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { clinicPlan, caseTopic, GUIDELINES } from '../js/clinic-plan.js';
-import { pubQuery, shapeSummary, pubmedSearchUrl, cleanTerms, DEFAULT_SORT, PUB_TABS } from '../js/publications.js';
+import { pubQuery, shapeSummary, pubmedSearchUrl, cleanTerms, DEFAULT_SORT, PUB_TABS, HUMANS_ONLY } from '../js/publications.js';
 
 const base = (sc, extra = {}) => ({ scenario: sc, live: { kind: 'small' }, variant: { gene: 'PTEN' }, scienceAnalysis: { omim: [{ phenotypes: [{ mim: '158350', name: 'Cowden syndrome 1' }] }] }, pedigreeMembers: [{ proband: true, phenotype: 'unknown' }], ...extra });
 const text = (p) => p.items.map((i) => i.pl).join('\n');
@@ -54,21 +54,23 @@ describe('PubMed', () => {
   });
   test('zapytania dla zakładek', () => {
     const t = { gene: 'PTEN', disease: 'Cowden syndrome' };
-    assert.equal(pubQuery('cited', t), '("Cowden syndrome"[tiab] OR (PTEN[ti] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab])))');
+    assert.equal(pubQuery('cited', t), `("Cowden syndrome"[tiab] OR (PTEN[ti] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab]))) ${HUMANS_ONLY}`);
+    assert.ok(PUB_TABS.filter((k) => k !== 'search').every((k) => pubQuery(k, t).endsWith(HUMANS_ONLY)), 'każda kategoria tylko badania u ludzi');
+    assert.ok(pubQuery('search', t, 2026, { terms: 'x', scoped: false }).endsWith(HUMANS_ONLY));
     assert.match(pubQuery('cited', { gene: 'PTEN', disease: '' }), /^\(PTEN\[ti\] AND \(germline/);
-    assert.match(pubQuery('newest', t), /hasabstract$/);
+    assert.match(pubQuery('newest', t), /hasabstract NOT \(animals/);
     assert.match(pubQuery('treatment', t, 2026), /"2016"\[dp\] : "3000"\[dp\]/);
     assert.match(pubQuery('guidelines', t), /practice guideline\[pt\].*GeneReviews\[book\]/);
     assert.equal(pubQuery('newest', { gene: '', disease: '' }), '');
     assert.match(pubmedSearchUrl('PTEN[tiab]', 'newest'), /sort=date$/);
-    assert.equal(pubQuery('cited', { gene: '', disease: 'Cowden syndrome' }), '"Cowden syndrome"[tiab]');
+    assert.equal(pubQuery('cited', { gene: '', disease: 'Cowden syndrome' }), `"Cowden syndrome"[tiab] ${HUMANS_ONLY}`);
   });
   test('PubMed: opisy przypadków, przeglądy i metaanalizy, własne wyszukiwanie', () => {
     const t = { gene: 'PTEN', disease: 'Cowden syndrome' };
-    assert.match(pubQuery('cases', t), /AND \(case reports\[pt\]\)$/);
+    assert.match(pubQuery('cases', t), /AND \(case reports\[pt\]\) NOT/);
     assert.match(pubQuery('reviews', t), /review\[pt\] OR systematic review\[pt\] OR meta-analysis\[pt\]/);
     assert.match(pubQuery('search', t, 2026, { terms: 'breast surveillance' }), /^\(breast surveillance\) AND \("Cowden syndrome"\[tiab\]/);
-    assert.equal(pubQuery('search', t, 2026, { terms: 'mTOR', scoped: false }), '(mTOR)');
+    assert.equal(pubQuery('search', t, 2026, { terms: 'mTOR', scoped: false }), `(mTOR) ${HUMANS_ONLY}`);
     assert.equal(pubQuery('search', t, 2026, { terms: '   ' }), '');
     assert.equal(cleanTerms('a <b>\n  c'), 'a b c');
     assert.equal(cleanTerms('x'.repeat(300)).length, 200);
