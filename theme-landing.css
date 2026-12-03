@@ -839,3 +839,67 @@ body.mydna-body[data-audience="patient"] .gc-clin-only { display: none !importan
 .gc-pub-title:hover { text-decoration: underline; }
 .gc-pub-meta { font-size: .8rem; color: var(--text-muted); margin-top: 2px; }
 .gc-pub-type { color: #047857; font-weight: 600; }
+
+/* =====================================================================
+   v5 — clinician dashboard layout: clinical sections first, sticky section list,
+   patient materials moved to the end (patient view keeps the original order)
+   ===================================================================== */
+body.mydna-body:not([data-audience="patient"]) #results-workspace { display: flex; flex-direction: column; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > * { order: 50; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > .audience-bar { order: 0; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #gc-section-nav { order: 1; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > .gc-level-banner { order: 2; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #integrity-grid { order: 3; margin-bottom: 20px; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #gc-clinic-plan { order: 4; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #pedigree-anchor { order: 5; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #level2-disclosure-bar { order: 6; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #level2-section { order: 7; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #gc-pubs { order: 8; margin-top: 20px; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #level3-disclosure-bar { order: 9; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #level3-section { order: 10; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #gc-patient-divider { order: 11; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #patient-report-section { order: 12; }
+body.mydna-body:not([data-audience="patient"]) #results-workspace > #patient-card-section { order: 13; }
+body.mydna-body #results-workspace > [hidden], body.mydna-body #results-workspace > .hidden { display: none !important; }
+
+.gc-section-nav {
+  position: sticky; top: 76px; z-index: 30;
+  display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  margin: 0 0 16px; padding: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(160%) blur(12px); -webkit-backdrop-filter: saturate(160%) blur(12px);
+  border: 1px solid var(--border-subtle, #E6E3F5); border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(11, 18, 38, 0.06);
+}
+.gc-section-nav::-webkit-scrollbar { display: none; }
+.gc-section-nav a {
+  flex: 0 0 auto; padding: 6px 12px; border-radius: 999px;
+  font-size: 0.8rem; font-weight: 600; color: var(--text-muted, #5B6178); text-decoration: none; white-space: nowrap;
+}
+.gc-section-nav a:hover { background: #F2EFFE; color: #3B2A8F; }
+.gc-section-nav a.active { background: #6A3DFF; color: #fff; }
+.gc-section-nav a:focus-visible { outline: 2px solid #6A3DFF; outline-offset: 2px; }
+/* sections the list jumps to land below the top bar and the list */
+body.mydna-body:not([data-audience="patient"]) #results-workspace > * { scroll-margin-top: 140px; }
+body.mydna-body #overview-pedestal-section { scroll-margin-top: 92px; }
+/* sticky table header sits under the section list */
+@media (min-width: 900px) {
+  body.mydna-body:not([data-audience="patient"]) .diagnostic-table thead th { top: 132px; }
+}
+
+.gc-patient-divider {
+  display: flex; align-items: center; gap: 12px; margin: 28px 0 16px;
+  font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted, #5B6178);
+}
+.gc-patient-divider::before, .gc-patient-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle, #E6E3F5); }
+.gc-patient-divider:empty { display: none; }
+
+@media (max-width: 700px) {
+  .gc-section-nav { top: 118px; margin-left: -4px; margin-right: -4px; border-radius: 12px; }
+  body.mydna-body:not([data-audience="patient"]) #results-workspace > * { scroll-margin-top: 180px; }
+  .gc-section-nav a { font-size: 0.76rem; padding: 6px 10px; }
+}
+@media print {
+  .gc-section-nav, .gc-patient-divider { display: none !important; }
+  body.mydna-body #results-workspace { display: block !important; }
+}
