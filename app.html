@@ -6,9 +6,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' https://gencode-ai.krzysztofgolacki.workers.dev https://gencode-omim.krzysztofgolacki.workers.dev https://rest.ensembl.org https://grch37.rest.ensembl.org https://eutils.ncbi.nlm.nih.gov https://icite.od.nih.gov https://gnomad.broadinstitute.org https://api-v3.monarchinitiative.org https://rest.variantvalidator.org https://api.nfz.gov.pl; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GenCode® Workspace</title>
-  <meta name="theme-color" content="#17211F">
+  <meta name="theme-color" content="#1E2235">
 <meta name="color-scheme" content="light">
-<script src="./js/boot.js?v=202612031637"></script>
+<script src="./js/boot.js?v=202612031644"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1226'/%3E%3Ccircle cx='24' cy='24' r='9' fill='%233B82F6'/%3E%3Ccircle cx='42' cy='40' r='9' fill='%236A3DFF'/%3E%3Ccircle cx='20' cy='46' r='5' fill='%238B6BFF'/%3E%3Cpath d='M24 24L42 40' stroke='%23B8A6FF' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
 <meta property="og:type" content="website">
 <meta property="og:title" content="GenCode® Workspace">
@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=202612031637" />
-  <link rel="stylesheet" href="./theme-landing.css?v=202612031637" />
+  <link rel="stylesheet" href="./styles.css?v=202612031644" />
+  <link rel="stylesheet" href="./theme-landing.css?v=202612031644" />
 </head>
 <body class="mydna-body" data-scroll-dir="down">
   <!-- Top Scroll Progress Bar -->
@@ -44,7 +44,7 @@
     <header class="mydna-utility-bar" aria-label="Workspace Navigation">
       <div class="mydna-util-left">
         <a href="./index.html" class="gc-nav-logo" aria-label="GenCode — strona główna">
-          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="gcn1" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0E7490"/><stop offset=".55" stop-color="#115E59"/><stop offset="1" stop-color="#2A9D8F"/></linearGradient><radialGradient id="gcn2" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#9FD6CD"/><stop offset="1" stop-color="#0F766E"/></radialGradient></defs><path d="M35 8C39.97 8 44 12.03 44 17C44 20.4 42.1 23.35 39.3 24.88C34.2 27.65 30.8 30.1 29.8 32.8C29.1 34.7 31.8 37.2 37.8 38.6C40.1 37.2 42.8 36.5 45.5 36.8C50.4 37.4 54.2 41.6 54 46.6C53.8 51.8 49.4 55.9 44.2 55.6C39.6 55.3 36 51.7 35.5 47.2C34.8 41.2 30.5 39.2 26.2 42.5L21.5 47.2C20.2 48.5 18.2 48.2 17.4 46.8C16.7 45.6 17.2 44.1 18.5 43.1L23.5 38.8C26.5 36.1 25.5 31.8 20.2 30.2C18.2 31.1 15.9 31.5 13.5 31.1C8.3 30.2 4.8 25.2 5.7 20C6.6 14.8 11.6 11.3 16.8 12.2C20.2 12.8 22.9 15.1 24.1 18.1C25.8 22.2 29.5 22.1 31.8 18.2C31.2 16.9 31 15.5 31.2 14C31.7 10.5 33.1 8 35 8Z" fill="url(#gcn1)"/><circle cx="12.5" cy="52.5" r="7.5" fill="url(#gcn2)"/></svg>
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="gcn1" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7A6FF0"/><stop offset=".55" stop-color="#4F46E5"/><stop offset="1" stop-color="#8183F4"/></linearGradient><radialGradient id="gcn2" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#C7C9FB"/><stop offset="1" stop-color="#5B5FEF"/></radialGradient></defs><path d="M35 8C39.97 8 44 12.03 44 17C44 20.4 42.1 23.35 39.3 24.88C34.2 27.65 30.8 30.1 29.8 32.8C29.1 34.7 31.8 37.2 37.8 38.6C40.1 37.2 42.8 36.5 45.5 36.8C50.4 37.4 54.2 41.6 54 46.6C53.8 51.8 49.4 55.9 44.2 55.6C39.6 55.3 36 51.7 35.5 47.2C34.8 41.2 30.5 39.2 26.2 42.5L21.5 47.2C20.2 48.5 18.2 48.2 17.4 46.8C16.7 45.6 17.2 44.1 18.5 43.1L23.5 38.8C26.5 36.1 25.5 31.8 20.2 30.2C18.2 31.1 15.9 31.5 13.5 31.1C8.3 30.2 4.8 25.2 5.7 20C6.6 14.8 11.6 11.3 16.8 12.2C20.2 12.8 22.9 15.1 24.1 18.1C25.8 22.2 29.5 22.1 31.8 18.2C31.2 16.9 31 15.5 31.2 14C31.7 10.5 33.1 8 35 8Z" fill="url(#gcn1)"/><circle cx="12.5" cy="52.5" r="7.5" fill="url(#gcn2)"/></svg>
           <b>GenCode<sup>®</sup></b>
         </a>
         <span class="gc-test-badge" data-i18n="test_badge" title="Wersja testowa — dane wyłącznie przykładowe lub zanonimizowane">Wersja testowa</span>
@@ -141,10 +141,10 @@
               <svg viewBox="0 0 44 82" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <linearGradient id="capsule-grad" x1="22" y1="0" x2="22" y2="82" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#2A9D8F" />
-                    <stop offset="38%" stop-color="#0F766E" />
-                    <stop offset="75%" stop-color="#115E59" />
-                    <stop offset="100%" stop-color="#0E7490" />
+                    <stop offset="0%" stop-color="#8183F4" />
+                    <stop offset="38%" stop-color="#5B5FEF" />
+                    <stop offset="75%" stop-color="#4F46E5" />
+                    <stop offset="100%" stop-color="#7A6FF0" />
                   </linearGradient>
                 </defs>
                 <rect x="2" y="2" width="40" height="78" rx="20" fill="url(#capsule-grad)" stroke="rgba(255,255,255,0.68)" stroke-width="1.5"/>
@@ -198,7 +198,7 @@
 
             <!-- Bottom GenCode System Status Emblem (No Person Photo) -->
             <div class="mydna-avatar-wrap" title="GenCode® Clinical Decision Support Engine v4">
-              <div class="mydna-avatar-img" style="display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg, #17211F 0%, #0F766E 100%); color:#FFFFFF; font-family:'Inter',sans-serif; font-size:0.78rem; font-weight:800; letter-spacing:0.03em;">
+              <div class="mydna-avatar-img" style="display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg, #1E2235 0%, #5B5FEF 100%); color:#FFFFFF; font-family:'Inter',sans-serif; font-size:0.78rem; font-weight:800; letter-spacing:0.03em;">
                 GC®
               </div>
             </div>
@@ -244,8 +244,8 @@
                       <div class="mydna-vital-icon">
                         <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
                           <rect width="26" height="26" rx="8" fill="#DBEAFE" opacity="0.65"/>
-                          <path d="M8 5C8 10 18 10 18 13C18 16 8 16 8 21" stroke="#0F766E" stroke-width="2" stroke-linecap="round"/>
-                          <path d="M18 5C18 10 8 10 8 13C8 16 18 16 18 21" stroke="#0D6B63" stroke-width="2" stroke-linecap="round"/>
+                          <path d="M8 5C8 10 18 10 18 13C18 16 8 16 8 21" stroke="#5B5FEF" stroke-width="2" stroke-linecap="round"/>
+                          <path d="M18 5C18 10 8 10 8 13C8 16 18 16 18 21" stroke="#4C51E0" stroke-width="2" stroke-linecap="round"/>
                           <circle cx="13" cy="13" r="2.3" fill="#EF4444"/>
                         </svg>
                       </div>
@@ -270,9 +270,9 @@
                         <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
                           <defs>
                             <linearGradient id="acmgShieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                              <stop offset="0%" stop-color="#0E7490"/>
-                              <stop offset="55%" stop-color="#0F766E"/>
-                              <stop offset="100%" stop-color="#134E4A"/>
+                              <stop offset="0%" stop-color="#7A6FF0"/>
+                              <stop offset="55%" stop-color="#5B5FEF"/>
+                              <stop offset="100%" stop-color="#3730A3"/>
                             </linearGradient>
                           </defs>
                           <path d="M13 2.5L21.5 6V12.5C21.5 18.2 17.9 22.4 13 24C8.1 22.4 4.5 18.2 4.5 12.5V6L13 2.5Z" fill="url(#acmgShieldGrad)"/>
@@ -298,13 +298,13 @@
                     <div class="mydna-vital-head">
                       <div class="mydna-vital-icon">
                         <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
-                          <circle cx="13" cy="13" r="2.6" fill="#115E59"/>
-                          <circle cx="13" cy="6" r="2.2" fill="#0E7490"/>
-                          <circle cx="13" cy="20" r="2.2" fill="#0E7490"/>
-                          <circle cx="7" cy="9.5" r="2.2" fill="#2A9D8F"/>
-                          <circle cx="19" cy="9.5" r="2.2" fill="#0F766E"/>
-                          <circle cx="7" cy="16.5" r="2.2" fill="#0F766E"/>
-                          <circle cx="19" cy="16.5" r="2.2" fill="#2A9D8F"/>
+                          <circle cx="13" cy="13" r="2.6" fill="#4F46E5"/>
+                          <circle cx="13" cy="6" r="2.2" fill="#7A6FF0"/>
+                          <circle cx="13" cy="20" r="2.2" fill="#7A6FF0"/>
+                          <circle cx="7" cy="9.5" r="2.2" fill="#8183F4"/>
+                          <circle cx="19" cy="9.5" r="2.2" fill="#5B5FEF"/>
+                          <circle cx="7" cy="16.5" r="2.2" fill="#5B5FEF"/>
+                          <circle cx="19" cy="16.5" r="2.2" fill="#8183F4"/>
                         </svg>
                       </div>
                       <div>
@@ -393,9 +393,9 @@
                         <svg class="mydna-gauge-svg" viewBox="0 0 130 130">
                           <defs>
                             <linearGradient id="mydna-arc-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-                              <stop offset="0%" stop-color="#0F766E"/>
-                              <stop offset="60%" stop-color="#134E4A"/>
-                              <stop offset="100%" stop-color="#17211F"/>
+                              <stop offset="0%" stop-color="#5B5FEF"/>
+                              <stop offset="60%" stop-color="#3730A3"/>
+                              <stop offset="100%" stop-color="#1E2235"/>
                             </linearGradient>
                           </defs>
                           <circle cx="65" cy="65" r="48" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="10"/>
@@ -404,7 +404,7 @@
                             cy="65"
                             r="48"
                             fill="none"
-                            stroke="#E1E6E2"
+                            stroke="#E8E9F2"
                             stroke-width="6"
                             stroke-dasharray="220 302"
                             stroke-dashoffset="0"
@@ -473,24 +473,24 @@
                     >
                       <defs>
                         <linearGradient id="gcHelixRailA" x1="0" y1="0" x2="280" y2="370" gradientUnits="userSpaceOnUse">
-                          <stop offset="0%" stop-color="#0F766E"/>
-                          <stop offset="55%" stop-color="#155E75"/>
-                          <stop offset="100%" stop-color="#17211F"/>
+                          <stop offset="0%" stop-color="#5B5FEF"/>
+                          <stop offset="55%" stop-color="#4338CA"/>
+                          <stop offset="100%" stop-color="#1E2235"/>
                         </linearGradient>
                         <linearGradient id="gcHelixRailB" x1="280" y1="0" x2="0" y2="370" gradientUnits="userSpaceOnUse">
                           <stop offset="0%" stop-color="#38BDF8"/>
-                          <stop offset="50%" stop-color="#0F766E"/>
-                          <stop offset="100%" stop-color="#0E7490"/>
+                          <stop offset="50%" stop-color="#5B5FEF"/>
+                          <stop offset="100%" stop-color="#7A6FF0"/>
                         </linearGradient>
                         <linearGradient id="gcNodeCardBg" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
-                          <stop offset="100%" stop-color="#F1F4F2" stop-opacity="0.92"/>
+                          <stop offset="100%" stop-color="#F3F4F9" stop-opacity="0.92"/>
                         </linearGradient>
                       </defs>
 
                       <!-- Subtle Scientific Grid Rings -->
-                      <circle cx="140" cy="185" r="118" stroke="#D4DBD6" stroke-opacity="0.45" stroke-dasharray="3 5"/>
-                      <circle cx="140" cy="185" r="78" stroke="#D4DBD6" stroke-opacity="0.35"/>
+                      <circle cx="140" cy="185" r="118" stroke="#DCDEEA" stroke-opacity="0.45" stroke-dasharray="3 5"/>
+                      <circle cx="140" cy="185" r="78" stroke="#DCDEEA" stroke-opacity="0.35"/>
 
                       <!-- Vertical 3D Double-Helix Backbone Connecting the 3 Molecular Tiers -->
                       <path
@@ -509,7 +509,7 @@
                       />
 
                       <!-- Base-Pair Rungs Across the Helix -->
-                      <g stroke="#84908B" stroke-width="1.5" stroke-linecap="round" opacity="0.4">
+                      <g stroke="#9297AB" stroke-width="1.5" stroke-linecap="round" opacity="0.4">
                         <line x1="108" y1="48" x2="172" y2="48"/>
                         <line x1="115" y1="115" x2="165" y2="115"/>
                         <line x1="106" y1="158" x2="174" y2="158"/>
@@ -521,42 +521,42 @@
                       <!-- TIER 1: CHROMOSOMAL LOCUS & EXON MAP -->
                       <g transform="translate(18, 44)">
                         <rect width="244" height="72" rx="14" fill="url(#gcNodeCardBg)" stroke="#FFFFFF" stroke-width="1.5"/>
-                        <text x="14" y="21" fill="#56615D" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" letter-spacing="0.06em">01 • LOCUS CHROMOSOMOWY (GRCh38)</text>
+                        <text x="14" y="21" fill="#6B7085" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" letter-spacing="0.06em">01 • LOCUS CHROMOSOMOWY (GRCh38)</text>
                         <!-- Chromosome Ideogram Bar -->
-                        <rect x="14" y="31" width="216" height="12" rx="6" fill="#E1E6E2"/>
-                        <rect x="28" y="31" width="36" height="12" rx="3" fill="#84908B"/>
-                        <rect x="86" y="31" width="52" height="12" fill="#0E7490" opacity="0.28"/>
+                        <rect x="14" y="31" width="216" height="12" rx="6" fill="#E8E9F2"/>
+                        <rect x="28" y="31" width="36" height="12" rx="3" fill="#9297AB"/>
+                        <rect x="86" y="31" width="52" height="12" fill="#7A6FF0" opacity="0.28"/>
                         <!-- Variant Locus Marker Line -->
                         <rect x="150" y="28" width="4" height="18" rx="2" fill="#EF4444"/>
-                        <text x="14" y="59" fill="#17211F" font-family="Inter, sans-serif" font-size="10" font-weight="700">p-arm / Centromer</text>
-                        <text x="142" y="59" fill="#0D6B63" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">q-arm • Ekson docelowy</text>
+                        <text x="14" y="59" fill="#1E2235" font-family="Inter, sans-serif" font-size="10" font-weight="700">p-arm / Centromer</text>
+                        <text x="142" y="59" fill="#4C51E0" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">q-arm • Ekson docelowy</text>
                       </g>
 
                       <!-- TIER 2: 3D PROTEIN DOMAIN ARCHITECTURE & STOP-GAIN / FOLDING SITE -->
                       <g transform="translate(18, 148)">
                         <rect width="244" height="76" rx="14" fill="url(#gcNodeCardBg)" stroke="#FFFFFF" stroke-width="1.5"/>
-                        <text x="14" y="21" fill="#56615D" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" letter-spacing="0.06em">02 • ARCHITEKTURA DOMEN BIAŁKA 3D</text>
+                        <text x="14" y="21" fill="#6B7085" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" letter-spacing="0.06em">02 • ARCHITEKTURA DOMEN BIAŁKA 3D</text>
                         <!-- Domain Pills -->
-                        <rect x="14" y="31" width="50" height="18" rx="5" fill="#DBEAFE" stroke="#0E7490" stroke-width="1"/>
-                        <text x="39" y="43" text-anchor="middle" fill="#134E4A" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" id="lm-d1">RING/TMD</text>
+                        <rect x="14" y="31" width="50" height="18" rx="5" fill="#DBEAFE" stroke="#7A6FF0" stroke-width="1"/>
+                        <text x="39" y="43" text-anchor="middle" fill="#3730A3" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" id="lm-d1">RING/TMD</text>
 
-                        <rect x="70" y="31" width="84" height="18" rx="5" fill="#E3F1EE" stroke="#155E75" stroke-width="1"/>
-                        <text x="112" y="43" text-anchor="middle" fill="#134E4A" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" id="lm-d2">COILED / NBD1</text>
+                        <rect x="70" y="31" width="84" height="18" rx="5" fill="#ECEDFE" stroke="#4338CA" stroke-width="1"/>
+                        <text x="112" y="43" text-anchor="middle" fill="#3730A3" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" id="lm-d2">COILED / NBD1</text>
 
                         <rect x="160" y="31" width="70" height="18" rx="5" fill="#FEE2E2" stroke="#EF4444" stroke-width="1" stroke-dasharray="3 2"/>
                         <text x="195" y="43" text-anchor="middle" fill="#991B1B" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" id="lm-d3">BRCT / R-DOM</text>
 
-                        <text x="14" y="64" fill="#2B3431" font-family="Inter, sans-serif" font-size="9.5" font-weight="600">UniProt / AlphaFold 3D • Efekt strukturalny</text>
+                        <text x="14" y="64" fill="#2E3245" font-family="Inter, sans-serif" font-size="9.5" font-weight="600">UniProt / AlphaFold 3D • Efekt strukturalny</text>
                       </g>
 
                       <!-- TIER 3: DIAGNOSTIC MATERIAL & CASCADE VERIFICATION -->
                       <g transform="translate(18, 256)">
                         <rect width="244" height="72" rx="14" fill="url(#gcNodeCardBg)" stroke="#FFFFFF" stroke-width="1.5"/>
-                        <text x="14" y="21" fill="#56615D" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" letter-spacing="0.06em">03 • MATERIAŁ I WALIDACJA KASKADOWA</text>
+                        <text x="14" y="21" fill="#6B7085" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" letter-spacing="0.06em">03 • MATERIAŁ I WALIDACJA KASKADOWA</text>
                         <rect x="14" y="30" width="102" height="24" rx="7" fill="#EFF6FF" stroke="#BFDBFE"/>
-                        <text x="65" y="45" text-anchor="middle" fill="#0B5A54" font-family="Inter, sans-serif" font-size="9.5" font-weight="700" id="lm-s1">Krew (EDTA) • NGS</text>
-                        <rect x="126" y="30" width="104" height="24" rx="7" fill="#F7F8F6" stroke="#D4DBD6"/>
-                        <text x="178" y="45" text-anchor="middle" fill="#2B3431" font-family="Inter, sans-serif" font-size="9.5" font-weight="700" id="lm-s2">Sanger / Kariotyp</text>
+                        <text x="65" y="45" text-anchor="middle" fill="#4338CA" font-family="Inter, sans-serif" font-size="9.5" font-weight="700" id="lm-s1">Krew (EDTA) • NGS</text>
+                        <rect x="126" y="30" width="104" height="24" rx="7" fill="#F6F7FB" stroke="#DCDEEA"/>
+                        <text x="178" y="45" text-anchor="middle" fill="#2E3245" font-family="Inter, sans-serif" font-size="9.5" font-weight="700" id="lm-s2">Sanger / Kariotyp</text>
                       </g>
                     </svg>
 
@@ -609,9 +609,9 @@
                     <div class="mydna-anat-card-left">
                       <div class="mydna-anat-heart-icon">
                         <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
-                          <rect width="34" height="34" rx="10" fill="#EAF4F1"/>
-                          <path d="M11 8C11 13 23 13 23 17C23 21 11 21 11 26" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round"/>
-                          <path d="M23 8C23 13 11 13 11 17C11 21 23 21 23 26" stroke="#155E75" stroke-width="2.2" stroke-linecap="round"/>
+                          <rect width="34" height="34" rx="10" fill="#F0F1FE"/>
+                          <path d="M11 8C11 13 23 13 23 17C23 21 11 21 11 26" stroke="#5B5FEF" stroke-width="2.2" stroke-linecap="round"/>
+                          <path d="M23 8C23 13 11 13 11 17C11 21 23 21 23 26" stroke="#4338CA" stroke-width="2.2" stroke-linecap="round"/>
                           <line x1="13" y1="11" x2="21" y2="11" stroke="#93C5FD" stroke-width="1.5" stroke-linecap="round"/>
                           <line x1="13" y1="23" x2="21" y2="23" stroke="#93C5FD" stroke-width="1.5" stroke-linecap="round"/>
                         </svg>
@@ -624,7 +624,7 @@
                     </div>
 
                     <svg class="mydna-anat-ecg" viewBox="0 0 96 40" fill="none" aria-hidden="true">
-                      <path d="M2 25 H26 L31 19 L36 27 L44 9 L51 34 L58 16 L64 25 H94" stroke="#0F766E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M2 25 H26 L31 19 L36 27 L44 9 L51 34 L58 16 L64 25 H94" stroke="#5B5FEF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                   </div>
                 </div>
@@ -965,7 +965,7 @@
              ================================================================= -->
         <div class="extend-pro-banner" id="level3-disclosure-bar" style="margin-top: 20px;">
           <div class="extend-pro-text">
-            <span class="pro-pill" style="background:#134E4A;" data-i18n="level3_pill">POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA</span>
+            <span class="pro-pill" style="background:#3730A3;" data-i18n="level3_pill">POZIOM 3 • ZAAWANSOWANE DOWODY BIOINFORMATYCZNE I PROWENIENCJA</span>
             <div>
               <strong style="font-size:0.95rem; color:var(--text-primary); display:block;" data-i18n="lvl3_banner_title">
                 Adnotacja Molekularna (HGVS / GRCh38 / gnomAD v4.1), Domeny 3D Białka i Proweniencja Baz Danych
@@ -1121,8 +1121,8 @@
     <span class="scroll-up-text">Top</span>
   </button>
 
-  <script src="./js/ui-enhancements.js?v=202612031637" defer></script>
-  <script type="module" src="./js/app.js?v=202612031637"></script>
+  <script src="./js/ui-enhancements.js?v=202612031644" defer></script>
+  <script type="module" src="./js/app.js?v=202612031644"></script>
   <!-- Share report with patient -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="modal-dialog gc-share-dialog">

@@ -1,37 +1,37 @@
 /* =====================================================================
    GenCode® — Landing Theme for the Workspace (index.html)
    Loaded AFTER styles.css. Aligns the dashboard with landing-v2.html:
-   ink #17211F · violet #0F766E · blue #0E7490 · lilac #E4F3EF · Inter
+   ink #1E2235 · violet #5B5FEF · blue #7A6FF0 · lilac #EEEFFE · Inter
    Remove the <link> to this file to restore the previous look.
    ===================================================================== */
 
 :root {
-  --brand-primary: #0F766E;
-  --brand-primary-light: #E4F3EF;
-  --brand-secondary: #115E59;
-  --brand-accent: #0E7490;
-  --brand-accent-light: #E6F2F3;
-  --brand-dark: #17211F;
-  --brand-surface: #F7F8F6;
+  --brand-primary: #5B5FEF;
+  --brand-primary-light: #EEEFFE;
+  --brand-secondary: #4F46E5;
+  --brand-accent: #7A6FF0;
+  --brand-accent-light: #EEF0FE;
+  --brand-dark: #1E2235;
+  --brand-surface: #F6F7FB;
 
-  --brand-gradient: linear-gradient(135deg, #0F766E 0%, #0E7490 100%);
-  --brand-gradient-soft: linear-gradient(135deg, rgba(15, 118, 110, 0.08) 0%, rgba(14, 116, 144, 0.08) 100%);
+  --brand-gradient: linear-gradient(135deg, #5B5FEF 0%, #7A6FF0 100%);
+  --brand-gradient-soft: linear-gradient(135deg, rgba(91, 95, 239, 0.08) 0%, rgba(122, 111, 240, 0.08) 100%);
 
-  --bg-outer: #F7F8F6;
-  --bg-canvas: #F7F8F6;
+  --bg-outer: #F6F7FB;
+  --bg-canvas: #F6F7FB;
   --bg-card: #FFFFFF;
-  --bg-card-subtle: #F5F7F5;
+  --bg-card-subtle: #F5F6FA;
 
-  --text-primary: #17211F;
-  --text-secondary: #3A4541;
-  --text-muted: #56615D;
+  --text-primary: #1E2235;
+  --text-secondary: #3F4459;
+  --text-muted: #6B7085;
 
-  --border-hairline: #E7EBE8;
-  --border-subtle: #E1E6E2;
-  --shadow-card: 0 1px 2px rgba(20, 30, 28, 0.04), 0 8px 24px -8px rgba(20, 30, 28, 0.10);
-  --shadow-card-hover: 0 20px 50px -20px rgba(19, 78, 74, 0.28);
-  --shadow-frame: 0 1px 2px rgba(20, 30, 28, 0.04), 0 24px 60px -24px rgba(19, 78, 74, 0.22);
-  --shadow-pill: 0 10px 30px -10px rgba(15, 118, 110, 0.6);
+  --border-hairline: #ECEDF4;
+  --border-subtle: #E8E9F2;
+  --shadow-card: 0 1px 2px rgba(30, 34, 53, 0.04), 0 8px 24px -8px rgba(30, 34, 53, 0.10);
+  --shadow-card-hover: 0 20px 50px -20px rgba(55, 48, 163, 0.28);
+  --shadow-frame: 0 1px 2px rgba(30, 34, 53, 0.04), 0 24px 60px -24px rgba(55, 48, 163, 0.22);
+  --shadow-pill: 0 10px 30px -10px rgba(91, 95, 239, 0.6);
 
   --font-display: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -39,21 +39,21 @@
   --radius-frame: 24px;
   --radius-card: 20px;
 
-  --gc-ink: #17211F;
-  --gc-ink-2: #1f2b28;
+  --gc-ink: #1E2235;
+  --gc-ink-2: #262a40;
   --gc-line-dark: rgba(255, 255, 255, 0.09);
-  --gc-muted-dark: #A2ADA8;
+  --gc-muted-dark: #A9ADC0;
 }
 
 /* ---------- Canvas ---------- */
-html { background: #F7F8F6; }
+html { background: #F6F7FB; }
 body.mydna-body {
   font-family: var(--font-sans);
   color: var(--text-primary);
   background:
-    radial-gradient(60% 40% at 80% -5%, rgba(15, 118, 110, 0.10), transparent 70%),
-    radial-gradient(40% 30% at 0% 10%, rgba(14, 116, 144, 0.07), transparent 70%),
-    #F7F8F6;
+    radial-gradient(60% 40% at 80% -5%, rgba(91, 95, 239, 0.10), transparent 70%),
+    radial-gradient(40% 30% at 0% 10%, rgba(122, 111, 240, 0.07), transparent 70%),
+    #F6F7FB;
   background-attachment: fixed;
 }
 body.mydna-body .mydna-studio-backdrop { display: none; }
@@ -68,13 +68,13 @@ body.mydna-body .mydna-utility-bar {
   position: sticky;
   top: 12px;
   z-index: 40;
-  background: rgba(20, 30, 28, 0.86);
+  background: rgba(30, 34, 53, 0.86);
   backdrop-filter: saturate(160%) blur(14px);
   -webkit-backdrop-filter: saturate(160%) blur(14px);
   border: 1px solid var(--gc-line-dark);
   border-radius: 18px;
   padding: 10px 12px 10px 16px;
-  box-shadow: 0 20px 50px -24px rgba(20, 30, 28, 0.55);
+  box-shadow: 0 20px 50px -24px rgba(30, 34, 53, 0.55);
   margin-bottom: 22px;
 }
 body.mydna-body .gc-nav-logo {
@@ -119,16 +119,16 @@ body.mydna-body .mydna-utility-bar .lang-btn.active { background: #FFFFFF; color
 
 /* ---------- Buttons ---------- */
 body.mydna-body .btn-accent-pill {
-  background: #0F766E;
-  box-shadow: 0 10px 30px -10px rgba(15, 118, 110, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: #5B5FEF;
+  box-shadow: 0 10px 30px -10px rgba(91, 95, 239, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   font-weight: 600;
 }
 body.mydna-body .btn-accent-pill:hover {
-  background: #0d6b63; filter: none;
-  box-shadow: 0 14px 34px -10px rgba(15, 118, 110, 0.85);
+  background: #4c51e0; filter: none;
+  box-shadow: 0 14px 34px -10px rgba(91, 95, 239, 0.85);
 }
 body.mydna-body .btn-outline-pill { border-color: var(--border-subtle); }
-body.mydna-body .btn-outline-pill:hover { border-color: #BFE3DC; }
+body.mydna-body .btn-outline-pill:hover { border-color: #D0D2FC; }
 
 /* ---------- Overview: flatten pedestal into a clean product card ---------- */
 body.mydna-body .mydna-pedestal-base { display: none; }
@@ -149,25 +149,25 @@ body.mydna-body .mydna-sidebar {
   background: var(--gc-ink);
   border-radius: 22px;
   padding: 14px 0;
-  box-shadow: 0 20px 40px -20px rgba(20, 30, 28, 0.6);
+  box-shadow: 0 20px 40px -20px rgba(30, 34, 53, 0.6);
 }
 body.mydna-body .mydna-capsule-logo { filter: none; }
 body.mydna-body .mydna-rail-btn {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #84908B;
+  color: #9297AB;
   box-shadow: none;
 }
 body.mydna-body .mydna-rail-btn:hover {
   color: #FFFFFF; background: rgba(255, 255, 255, 0.10); box-shadow: none;
 }
 body.mydna-body .mydna-rail-btn.active {
-  background: #0F766E; color: #FFFFFF; border-color: transparent;
-  box-shadow: 0 8px 22px -6px rgba(15, 118, 110, 0.8);
+  background: #5B5FEF; color: #FFFFFF; border-color: transparent;
+  box-shadow: 0 8px 22px -6px rgba(91, 95, 239, 0.8);
 }
 body.mydna-body .mydna-rail-btn[data-rail-label]::after { background: #FFFFFF; color: var(--gc-ink); box-shadow: var(--shadow-card); }
 body.mydna-body .mydna-avatar-img {
-  background: linear-gradient(135deg, #0F766E 0%, #0E7490 100%) !important;
+  background: linear-gradient(135deg, #5B5FEF 0%, #7A6FF0 100%) !important;
   font-family: var(--font-sans) !important;
 }
 
@@ -180,19 +180,19 @@ body.mydna-body .mydna-greeting h1 {
 }
 body.mydna-body .gc-sample-pill { background: var(--gc-ink); color: #FFFFFF; border-color: var(--gc-ink); }
 body.mydna-body .mydna-search-box {
-  background: #F5F7F5; border: 1px solid var(--border-subtle); box-shadow: none;
+  background: #F5F6FA; border: 1px solid var(--border-subtle); box-shadow: none;
 }
-body.mydna-body .mydna-search-box:focus-within { border-color: #0F766E; box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.12); }
-body.mydna-body .mydna-bell-btn { background: #F5F7F5; border: 1px solid var(--border-subtle); }
+body.mydna-body .mydna-search-box:focus-within { border-color: #5B5FEF; box-shadow: 0 0 0 4px rgba(91, 95, 239, 0.12); }
+body.mydna-body .mydna-bell-btn { background: #F5F6FA; border: 1px solid var(--border-subtle); }
 
 /* Priority action banner → violet/blue like the landing CTA */
 body.mydna-body .mydna-relax-banner {
   background:
-    radial-gradient(60% 90% at 100% 100%, rgba(14, 116, 144, 0.55), transparent 70%),
-    radial-gradient(50% 80% at 0% 0%, rgba(42, 157, 143, 0.55), transparent 70%),
-    linear-gradient(120deg, #0B5A54 0%, #0F766E 50%, #0E7490 100%);
+    radial-gradient(60% 90% at 100% 100%, rgba(122, 111, 240, 0.55), transparent 70%),
+    radial-gradient(50% 80% at 0% 0%, rgba(129, 131, 244, 0.55), transparent 70%),
+    linear-gradient(120deg, #4338CA 0%, #5B5FEF 50%, #7A6FF0 100%);
   border-radius: 20px;
-  box-shadow: 0 24px 50px -24px rgba(15, 118, 110, 0.7);
+  box-shadow: 0 24px 50px -24px rgba(91, 95, 239, 0.7);
 }
 body.mydna-body .mydna-relax-btn { border-radius: 999px; color: var(--gc-ink); }
 
@@ -207,19 +207,19 @@ body.mydna-body .mydna-vital-card {
   box-shadow: none;
 }
 body.mydna-body .mydna-vital-card:hover {
-  border-color: #B5E1D9;
-  box-shadow: 0 20px 50px -24px rgba(15, 118, 110, 0.4);
+  border-color: #D3D5FC;
+  box-shadow: 0 20px 50px -24px rgba(91, 95, 239, 0.4);
 }
 body.mydna-body .mydna-vital-card-elevated {
   background: var(--gc-ink); border-color: var(--gc-ink);
-  box-shadow: 0 20px 40px -20px rgba(20, 30, 28, 0.55);
+  box-shadow: 0 20px 40px -20px rgba(30, 34, 53, 0.55);
 }
 body.mydna-body .mydna-vital-card-elevated,
 body.mydna-body .mydna-vital-card-elevated * { color: #FFFFFF; }
 body.mydna-body .mydna-vital-card-elevated .mydna-vital-badge,
 body.mydna-body .mydna-vital-card-elevated .mydna-vital-badge * { color: var(--gc-ink); }
-body.mydna-body .mydna-vital-card-elevated .mydna-vital-icon { background: rgba(15, 118, 110, 0.25); }
-body.mydna-body .mydna-vital-card-elevated .mydna-sparkline path { stroke: #9FD6CD; }
+body.mydna-body .mydna-vital-card-elevated .mydna-vital-icon { background: rgba(91, 95, 239, 0.25); }
+body.mydna-body .mydna-vital-card-elevated .mydna-sparkline path { stroke: #C7C9FB; }
 
 /* ---------- Main workspace ---------- */
 body.mydna-body .studio-card { background: transparent; border: 0; box-shadow: none; }
@@ -243,21 +243,21 @@ body.mydna-body .extend-pro-banner {
   border: 1px solid var(--gc-ink);
   border-radius: 24px;
   color: #FFFFFF;
-  box-shadow: 0 30px 60px -30px rgba(19, 78, 74, 0.55);
+  box-shadow: 0 30px 60px -30px rgba(55, 48, 163, 0.55);
 }
 body.mydna-body .extend-pro-banner::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
   background:
-    radial-gradient(50% 120% at 100% 100%, rgba(15, 118, 110, 0.45), transparent 70%),
-    radial-gradient(30% 80% at 0% 0%, rgba(14, 116, 144, 0.25), transparent 70%);
+    radial-gradient(50% 120% at 100% 100%, rgba(91, 95, 239, 0.45), transparent 70%),
+    radial-gradient(30% 80% at 0% 0%, rgba(122, 111, 240, 0.25), transparent 70%);
 }
 body.mydna-body .extend-pro-banner {
   --text-primary: #FFFFFF;
-  --text-secondary: #A2ADA8;
+  --text-secondary: #A9ADC0;
   --brand-dark: #FFFFFF;
 }
 body.mydna-body .extend-pro-banner .pro-pill {
-  background: rgba(15, 118, 110, 0.25); color: #C4E5DF; border-color: rgba(15, 118, 110, 0.45);
+  background: rgba(91, 95, 239, 0.25); color: #D8DAFD; border-color: rgba(91, 95, 239, 0.45);
 }
 body.mydna-body .extend-pro-banner h3,
 body.mydna-body .extend-pro-banner h4,
@@ -266,13 +266,13 @@ body.mydna-body .extend-pro-banner p { color: var(--gc-muted-dark); }
 
 /* Scroll FAB */
 body.mydna-body .scroll-up-fab {
-  background: rgba(20, 30, 28, 0.9); color: #FFFFFF;
+  background: rgba(30, 34, 53, 0.9); color: #FFFFFF;
   border: 1px solid var(--gc-line-dark);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 
 /* Modal */
-body.mydna-body .modal-backdrop { background: rgba(20, 30, 28, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+body.mydna-body .modal-backdrop { background: rgba(30, 34, 53, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 body.mydna-body .modal-dialog { border-radius: 24px; border: 1px solid var(--border-subtle); }
 
 /* ---------- Responsive ---------- */
@@ -336,7 +336,7 @@ body.mydna-body .gc-case-menu .mydna-quick-case-strip {
   flex-direction: column; align-items: stretch; gap: 4px; flex-wrap: nowrap;
   min-width: 280px; padding: 6px; border-radius: 16px;
   background: #FFFFFF; border: 1px solid var(--border-subtle);
-  box-shadow: 0 24px 60px -20px rgba(20, 30, 28, 0.45);
+  box-shadow: 0 24px 60px -20px rgba(30, 34, 53, 0.45);
   animation: gcMenuIn .16s ease;
 }
 @keyframes gcMenuIn { from { opacity: 0; transform: translateY(-4px); } }
@@ -345,33 +345,33 @@ body.mydna-body .gc-case-menu .mydna-case-chip {
   background: transparent; border: 0; color: var(--gc-ink);
   border-radius: 10px; padding: 10px 12px; font-size: 13.5px; font-weight: 500;
 }
-body.mydna-body .gc-case-menu .mydna-case-chip:hover { background: #F1F4F2; color: var(--gc-ink); }
-body.mydna-body .gc-case-menu .mydna-case-chip.active { background: var(--brand-primary-light); color: #0B5A54; font-weight: 600; box-shadow: none; }
+body.mydna-body .gc-case-menu .mydna-case-chip:hover { background: #F3F4F9; color: var(--gc-ink); }
+body.mydna-body .gc-case-menu .mydna-case-chip.active { background: var(--brand-primary-light); color: #4338CA; font-weight: 600; box-shadow: none; }
 body.mydna-body .gc-case-menu .mydna-case-chip.active::after { content: "✓"; margin-left: auto; font-weight: 700; }
 
 /* ---------- Overview viz (replaces decorative sparklines) ---------- */
 body.mydna-body .gc-viz { flex: 1; min-width: 0; margin-right: 12px; align-self: flex-end; }
 .gc-viz-seg { display: flex; gap: 4px; }
-.gc-viz-seg i { flex: 1; height: 7px; border-radius: 4px; background: #E7EBE8; }
-.gc-viz-seg i.on { background: #0F766E; }
+.gc-viz-seg i { flex: 1; height: 7px; border-radius: 4px; background: #ECEDF4; }
+.gc-viz-seg i.on { background: #5B5FEF; }
 .gc-viz-seg i.on.danger { background: linear-gradient(90deg, #ef4444, #dc2626); }
 .gc-viz-l { display: flex; justify-content: space-between; gap: 4px; margin-top: 6px; font-size: 11px; line-height: 1.2; color: var(--text-muted); white-space: nowrap; }
-.gc-viz-range { position: relative; height: 8px; border-radius: 4px; background: #E7EBE8; overflow: hidden; }
-.gc-viz-range .fill { position: absolute; inset: 0 auto 0 0; background: #0F766E; }
-.gc-viz-range .band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #0F766E 0 3px, #9FD6CD 3px 6px); }
+.gc-viz-range { position: relative; height: 8px; border-radius: 4px; background: #ECEDF4; overflow: hidden; }
+.gc-viz-range .fill { position: absolute; inset: 0 auto 0 0; background: #5B5FEF; }
+.gc-viz-range .band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #5B5FEF 0 3px, #C7C9FB 3px 6px); }
 .gc-viz-zones { position: relative; display: flex; height: 8px; border-radius: 4px; overflow: visible; }
-.gc-viz-zones span { height: 100%; background: #E7EBE8; }
+.gc-viz-zones span { height: 100%; background: #ECEDF4; }
 .gc-viz-zones span:first-child { border-radius: 4px 0 0 4px; }
-.gc-viz-zones span:nth-child(2) { background: #CFEAE4; }
-.gc-viz-zones span.hi { background: #9FD6CD; border-radius: 0 4px 4px 0; }
-.gc-viz-zones b { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1.5px; border-radius: 2px; background: #17211F; }
+.gc-viz-zones span:nth-child(2) { background: #DFE1FD; }
+.gc-viz-zones span.hi { background: #C7C9FB; border-radius: 0 4px 4px 0; }
+.gc-viz-zones b { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1.5px; border-radius: 2px; background: #1E2235; }
 /* on the dark (elevated) card */
 body.mydna-body .mydna-vital-card-elevated .gc-viz-seg i,
 body.mydna-body .mydna-vital-card-elevated .gc-viz-range,
 body.mydna-body .mydna-vital-card-elevated .gc-viz-zones span { background: rgba(255, 255, 255, 0.12); }
-body.mydna-body .mydna-vital-card-elevated .gc-viz-seg i.on { background: #2A9D8F; }
+body.mydna-body .mydna-vital-card-elevated .gc-viz-seg i.on { background: #8183F4; }
 body.mydna-body .mydna-vital-card-elevated .gc-viz-seg i.on.danger { background: linear-gradient(90deg, #f87171, #ef4444); }
-body.mydna-body .mydna-vital-card-elevated .gc-viz-l { color: #A2ADA8; }
+body.mydna-body .mydna-vital-card-elevated .gc-viz-l { color: #A9ADC0; }
 
 /* ---------- Report header: no duplicated case title ---------- */
 body.mydna-body #active-case-title { display: none; }
@@ -382,8 +382,8 @@ body.mydna-body .gc-int-header { justify-content: flex-start; }
 
 /* ---------- Recommendation table ---------- */
 body.mydna-body .diagnostic-table { font-size: 0.86rem; }
-body.mydna-body .diagnostic-table th { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); background: #F5F7F5; }
-body.mydna-body .diagnostic-table tr:hover td { background: #F5F7F5; }
+body.mydna-body .diagnostic-table th { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); background: #F5F6FA; }
+body.mydna-body .diagnostic-table tr:hover td { background: #F5F6FA; }
 @media (min-width: 900px) {
   body.mydna-body .table-responsive { overflow: visible; }
   body.mydna-body .diagnostic-table thead th {
@@ -444,7 +444,7 @@ body.mydna-body .mydna-vital-Foot { flex-wrap: wrap; align-items: flex-end; }
 body.mydna-body .gc-viz { order: 2; flex: 1 0 100%; margin: 12px 0 0; }
 body.mydna-body .gc-viz[hidden] { display: none; }
 @media (min-width: 900px) {
-  body.mydna-body .diagnostic-table thead th { top: 76px; background: #F5F7F5; }
+  body.mydna-body .diagnostic-table thead th { top: 76px; background: #F5F6FA; }
 }
 @media (max-width: 760px) {
   body.mydna-body .gc-case-menu-k { display: none; }
@@ -461,7 +461,7 @@ body.mydna-body .gc-pcard { margin-bottom: 20px; padding: 28px; }
 .pcard-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 8px; }
 .pcard-head h3 { font-size: 1.32rem; font-weight: 700; letter-spacing: -0.03em; color: var(--gc-ink); margin: 6px 0 4px; }
 .pcard-head p { font-size: 0.9rem; color: var(--text-muted); }
-.eyebrow-mini { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #0F766E; background: #E4F3EF; padding: 4px 10px; border-radius: 999px; }
+.eyebrow-mini { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #5B5FEF; background: #EEEFFE; padding: 4px 10px; border-radius: 999px; }
 .pcard-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
 .pcard-sec { padding: 18px 0; border-bottom: 1px solid var(--border-hairline); break-inside: avoid; }
 .pcard-sec:nth-child(1), .pcard-sec:nth-child(2) { grid-column: 1 / -1; }
@@ -469,7 +469,7 @@ body.mydna-body .gc-pcard { margin-bottom: 20px; padding: 28px; }
 .pcard-n { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--gc-ink); color: #fff; font-size: 12px; font-weight: 700; flex: none; }
 .pcard-sec dl { display: flex; flex-direction: column; gap: 10px; }
 .pcard-row { display: grid; grid-template-columns: 170px 1fr; gap: 14px; }
-.pcard-row dt { font-size: 0.8rem; font-weight: 700; color: #0B5A54; text-transform: uppercase; letter-spacing: .04em; padding-top: 2px; }
+.pcard-row dt { font-size: 0.8rem; font-weight: 700; color: #4338CA; text-transform: uppercase; letter-spacing: .04em; padding-top: 2px; }
 .pcard-row dd { font-size: 0.92rem; color: var(--text-secondary); line-height: 1.6; margin: 0; }
 .pcard-sec[data-key="dx"] dd { color: var(--gc-ink); }
 .pcard-sec[data-key="dx"] .pcard-row:nth-child(2) dd { font-family: var(--font-mono); font-size: 0.84rem; }
@@ -489,7 +489,7 @@ body.mydna-body .gc-pcard { margin-bottom: 20px; padding: 28px; }
   body.gc-print-pcard .mydna-utility-bar { position: static !important; }
 }
 .gc-viz-range { overflow: visible; }
-.gc-viz-range .gc-viz-ref { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #17211F; border-radius: 1px; }
+.gc-viz-range .gc-viz-ref { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #1E2235; border-radius: 1px; }
 
 /* =====================================================================
    v4 — UX fixes: filters, empty states, patient mode, anchors, level 3
@@ -507,12 +507,12 @@ body.mydna-body .filter-pill { display: inline-flex; align-items: center; gap: 6
 body.mydna-body .filter-pill .filter-count {
   min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
   display: inline-grid; place-items: center; font-size: 11px; font-weight: 700;
-  background: rgba(20, 30, 28, 0.06); color: var(--text-muted);
+  background: rgba(30, 34, 53, 0.06); color: var(--text-muted);
 }
 body.mydna-body .filter-pill.active .filter-count { background: rgba(255, 255, 255, 0.25); color: inherit; }
 body.mydna-body .filter-pill:disabled { opacity: .45; cursor: not-allowed; }
 body.mydna-body .gc-empty-row td { text-align: center; padding: 28px 16px !important; color: var(--text-muted); font-size: .9rem; }
-.gc-link-btn { background: none; border: 0; padding: 0; margin-left: 6px; color: #0F766E; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.gc-link-btn { background: none; border: 0; padding: 0; margin-left: 6px; color: #5B5FEF; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 899px) {
   body.mydna-body .diagnostic-table tr.gc-empty-row { text-align: center; }
   body.mydna-body .diagnostic-table tr.gc-empty-row td::before { content: none !important; }
@@ -536,7 +536,7 @@ body.mydna-body .gc-prov-status.is-pending { color: #B45309; }
 /* =====================================================================
    v5 — Role entry: clinician / patient, empty workspace, sharing
    ===================================================================== */
-.gc-role-badge { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: #0F766E; color: #fff; margin-right: 4px; }
+.gc-role-badge { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: #5B5FEF; color: #fff; margin-right: 4px; }
 body[data-role="patient"] .gc-role-badge { background: #10B981; }
 
 /* No case loaded → only the empty state */
@@ -547,7 +547,7 @@ body.mydna-body.gc-no-case .studio-card { display: none !important; }
 .gc-empty-card { display: none; background: #fff; border: 1px solid var(--border-subtle); border-radius: 24px; padding: 40px; box-shadow: var(--shadow-frame); text-align: center; }
 body[data-role="clinician"] .gc-empty-card[data-for="clinician"],
 body[data-role="patient"] .gc-empty-card[data-for="patient"] { display: block; }
-.gc-empty-kicker { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #0F766E; background: #E4F3EF; padding: 5px 12px; border-radius: 999px; }
+.gc-empty-kicker { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #5B5FEF; background: #EEEFFE; padding: 5px 12px; border-radius: 999px; }
 .gc-empty-card h2 { font-size: clamp(26px, 3.4vw, 36px); font-weight: 700; letter-spacing: -.035em; color: var(--gc-ink); margin: 16px 0 10px; }
 .gc-empty-card > p { color: var(--text-muted); font-size: 1rem; max-width: 560px; margin: 0 auto; }
 .gc-empty-actions { margin: 26px 0 8px; display: flex; justify-content: center; }
@@ -557,17 +557,17 @@ body[data-role="patient"] .gc-empty-card[data-for="patient"] { display: block; }
 .gc-my-cases:empty { display: none; }
 .gc-my-cases h4 { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin-bottom: 10px; }
 .gc-my-case { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
-.gc-my-open { flex: 1; text-align: left; background: #F5F7F5; border: 1px solid var(--border-subtle); border-radius: 14px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color .2s; }
-.gc-my-open:hover { border-color: #B5E1D9; }
+.gc-my-open { flex: 1; text-align: left; background: #F5F6FA; border: 1px solid var(--border-subtle); border-radius: 14px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color .2s; }
+.gc-my-open:hover { border-color: #D3D5FC; }
 .gc-my-open b { font-size: .92rem; color: var(--gc-ink); }
 .gc-my-open small { font-size: .78rem; color: var(--text-muted); }
 .gc-my-del { background: none; border: 1px solid var(--border-subtle); border-radius: 12px; padding: 0 12px; color: var(--text-muted); font-size: .8rem; cursor: pointer; }
 .gc-my-del:hover { color: #DC2626; border-color: #FCA5A5; }
 .gc-menu-empty { padding: 12px; font-size: 13px; color: var(--text-muted); }
 .gc-share-open { display: flex; gap: 8px; margin: 26px 0 10px; }
-.gc-share-open input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-subtle); background: #F5F7F5; font: inherit; font-size: .9rem; }
-.gc-share-open input:focus { outline: none; border-color: #0F766E; box-shadow: 0 0 0 4px rgba(15, 118, 110,.12); }
-.gc-file-btn { display: inline-block; font-size: .88rem; color: #0F766E; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.gc-share-open input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-subtle); background: #F5F6FA; font: inherit; font-size: .9rem; }
+.gc-share-open input:focus { outline: none; border-color: #5B5FEF; box-shadow: 0 0 0 4px rgba(91, 95, 239,.12); }
+.gc-file-btn { display: inline-block; font-size: .88rem; color: #5B5FEF; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .gc-case-error { margin: 12px 0 0; color: #B91C1C; font-size: .86rem; font-weight: 500; }
 .gc-case-error[hidden] { display: none; }
 #gc-case-error { margin: 0 auto 0 0; align-self: center; }
@@ -627,9 +627,9 @@ body[data-role="patient"] #active-case-subtitle { display: none; }
 body.mydna-body .badge-indigo { color: #1E40AF; }
 body.mydna-body .badge-amber { color: #92400E; }
 body.mydna-body .badge-danger { color: #991B1B; }
-body.mydna-body .badge-teal { color: #115E59; }
+body.mydna-body .badge-teal { color: #4F46E5; }
 /* Visible keyboard focus everywhere */
-body.mydna-body :focus-visible { outline: 3px solid #0F766E; outline-offset: 2px; border-radius: 8px; }
+body.mydna-body :focus-visible { outline: 3px solid #5B5FEF; outline-offset: 2px; border-radius: 8px; }
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   body.mydna-body *, body.mydna-body *::before, body.mydna-body *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -641,9 +641,9 @@ body[data-role="patient"] .gc-role-badge { background: #047857; }
 .gc-test-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: rgba(251, 191, 36, .16); color: #FCD34D; border: 1px solid rgba(251, 191, 36, .45); margin-right: 6px; white-space: nowrap; }
 .gc-feedback-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; font: 600 12.5px/1 Inter, system-ui, sans-serif; color: #FDE68A; background: rgba(251, 191, 36, .1); border: 1px solid rgba(251, 191, 36, .4); cursor: pointer; white-space: nowrap; }
 .gc-feedback-btn:hover { background: rgba(251, 191, 36, .2); color: #FFFFFF; }
-.gc-fb-label { display: block; font-weight: 600; font-size: .86rem; margin-bottom: 6px; color: var(--text-primary, #17211F); }
+.gc-fb-label { display: block; font-weight: 600; font-size: .86rem; margin-bottom: 6px; color: var(--text-primary, #1E2235); }
 #feedback-text { width: 100%; min-height: 120px; resize: vertical; }
-.gc-fb-ctx { font-size: .8rem; color: var(--text-secondary, #48534F); margin: 10px 0 4px; line-height: 1.5; }
+.gc-fb-ctx { font-size: .8rem; color: var(--text-secondary, #4A4F64); margin: 10px 0 4px; line-height: 1.5; }
 .gc-fb-warn { font-size: .8rem; color: #92400E; margin: 0 0 12px; font-weight: 600; }
 #feedback-status:empty { display: none; }
 @media (max-width: 680px) {
@@ -671,7 +671,7 @@ body.mydna-body .mydna-back-lp-pill, body.mydna-body #btn-open-case-modal { whit
 }
 @media (min-width: 900px) and (max-width: 960px) { body.mydna-body .diagnostic-table thead th { top: 128px; } }
 .gc-ai-box { margin-top: 12px; }
-.gc-ai-status { display: block; margin-top: 6px; font-size: .8rem; color: var(--text-secondary, #48534F); line-height: 1.45; }
+.gc-ai-status { display: block; margin-top: 6px; font-size: .8rem; color: var(--text-secondary, #4A4F64); line-height: 1.45; }
 .gc-ai-status.is-warn { color: #B45309; font-weight: 600; }
 @media (max-width: 1540px) and (min-width: 761px) {
   body[data-role] .mydna-back-lp-pill span:last-child { display: none; }
@@ -689,8 +689,8 @@ body[data-role="patient"] #btn-delete-case,
 body[data-role="patient"] #btn-live-check { display: none !important; }
 
 /* Result-file drop zone */
-.upload-dropzone.is-drag { outline: 2px dashed var(--brand-primary, #115E59); outline-offset: 3px; background: rgba(17, 94, 89, 0.06); }
-.gc-file-info { margin-top: 8px; font-size: 0.78rem; font-weight: 600; color: var(--brand-primary, #115E59); min-height: 1em; }
+.upload-dropzone.is-drag { outline: 2px dashed var(--brand-primary, #4F46E5); outline-offset: 3px; background: rgba(79, 70, 229, 0.06); }
+.gc-file-info { margin-top: 8px; font-size: 0.78rem; font-weight: 600; color: var(--brand-primary, #4F46E5); min-height: 1em; }
 .gc-empty-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
 /* file drop zone first in the add-case dialog */
@@ -698,44 +698,44 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 
 /* OMIM clinical synopsis (via GenCode worker) */
 .gc-omim-synopsis { margin: 6px 0 8px; font-size: 0.8rem; }
-.gc-omim-synopsis summary { cursor: pointer; font-weight: 700; color: var(--brand-primary, #115E59); }
+.gc-omim-synopsis summary { cursor: pointer; font-weight: 700; color: var(--brand-primary, #4F46E5); }
 .gc-omim-synopsis ul { margin: 6px 0; padding-left: 18px; line-height: 1.5; }
 .gc-omim-synopsis small { color: var(--text-muted); }
 
 /* In-silico predictors */
 .gc-predictors { margin-top: 10px; font-size: 0.8rem; }
 .gc-pred-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-.gc-pred-table th, .gc-pred-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border-hairline, #E7EBE8); }
+.gc-pred-table th, .gc-pred-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border-hairline, #ECEDF4); }
 .gc-pred-table th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
 .gc-pred-pp3 { font-weight: 800; color: #b91c1c; }
 .gc-pred-bp4 { font-weight: 800; color: #15803d; }
 .gc-predictors small { color: var(--text-muted); line-height: 1.45; display: block; }
 
 /* Transcribe → check → analyse */
-.gc-case-review { margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; background: #eef6f3; border: 1px solid #cdebe5; font-size: 0.8rem; display: flex; flex-wrap: wrap; gap: 6px; }
+.gc-case-review { margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; background: #f2f3fe; border: 1px solid #e2e4fe; font-size: 0.8rem; display: flex; flex-wrap: wrap; gap: 6px; }
 .gc-case-review[hidden] { display: none; }
-.gc-rev-title { width: 100%; font-weight: 800; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--brand-primary, #115E59); }
+.gc-rev-title { width: 100%; font-weight: 800; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--brand-primary, #4F46E5); }
 .gc-rev-chip { background: #fff; border: 1px solid #e5e7eb; border-radius: 999px; padding: 3px 10px; }
 .gc-rev-chip.is-missing { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
 .gc-rev-warn { width: 100%; color: #991b1b; font-weight: 600; }
 
 /* Evidence summary card */
-.gc-evidence { margin: 14px 0 18px; padding: 16px 18px; border-radius: 16px; background: #fff; border: 1px solid #e3e8e4; box-shadow: 0 6px 20px rgba(17, 12, 46, 0.05); }
+.gc-evidence { margin: 14px 0 18px; padding: 16px 18px; border-radius: 16px; background: #fff; border: 1px solid #e9eaf3; box-shadow: 0 6px 20px rgba(17, 12, 46, 0.05); }
 .gc-evidence[hidden] { display: none; }
 .gc-ev-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .gc-ev-head h2 { margin: 0; font-size: 1.05rem; }
 .gc-ev-when { font-size: 0.74rem; color: var(--text-muted); font-family: ui-monospace, monospace; }
 .gc-ev-legend { margin: 6px 0 10px; font-size: 0.72rem; color: var(--text-muted); }
 .gc-ev-rows { display: grid; gap: 0; }
-.gc-ev-row { display: grid; grid-template-columns: 120px 1fr auto; gap: 10px; padding: 8px 0; border-top: 1px solid #eef2ef; align-items: start; font-size: 0.86rem; line-height: 1.45; }
-.gc-ev-k { font-weight: 700; color: var(--text-secondary, #3A4541); }
+.gc-ev-row { display: grid; grid-template-columns: 120px 1fr auto; gap: 10px; padding: 8px 0; border-top: 1px solid #eff0f6; align-items: start; font-size: 0.86rem; line-height: 1.45; }
+.gc-ev-k { font-weight: 700; color: var(--text-secondary, #3F4459); }
 .gc-ev-muted { color: var(--text-muted); font-size: 0.78rem; }
 .gc-ev-stars { color: #b45309; letter-spacing: 1px; }
 .gc-ev-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .gc-src { display: inline-block; font-size: 0.66rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
 .gc-src-db { background: #dcfce7; color: #166534; }
 .gc-src-lab { background: #f1f5f9; color: #334155; }
-.gc-src-ai { background: #e4f3ef; color: #115e59; }
+.gc-src-ai { background: #eeeffe; color: #4f46e5; }
 .gc-src-inf { background: #ffedd5; color: #9a3412; }
 .gc-src-none { background: #fee2e2; color: #991b1b; }
 @media (max-width: 640px) { .gc-ev-row { grid-template-columns: 1fr; gap: 2px; } }
@@ -743,7 +743,7 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 .gc-ev-warn { color: #b45309; font-size: 0.78rem; font-weight: 600; margin-top: 2px; }
 
 /* Claude Opus review */
-.gc-rev { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #f8f9f7; border: 1px solid #d6eee9; font-size: 0.84rem; line-height: 1.5; }
+.gc-rev { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #f8f9fc; border: 1px solid #e3e5fe; font-size: 0.84rem; line-height: 1.5; }
 .gc-rev-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
 .gc-rev-verdict { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; }
 .gc-rv-ok { background: #dcfce7; color: #166534; }
@@ -768,35 +768,35 @@ body[data-role="patient"] #btn-live-check { display: none !important; }
 .gc-cg-weak { background: #f1f5f9; color: #475569; }
 
 /* Review panel roles */
-.gc-rev-role { margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: #fff; border: 1px solid #e7f2ef; }
+.gc-rev-role { margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: #fff; border: 1px solid #eff0fe; }
 .gc-rev-role summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
 /* pedigree on phones: keep symbols and labels readable (scroll sideways) instead of shrinking the drawing to ~5 px text */
 @media (max-width: 700px) {
   .pedigree-svg-wrapper { justify-content: flex-start; min-height: 0; padding: 10px; -webkit-overflow-scrolling: touch; }
   .pedigree-svg-wrapper .pedigree-svg, .pedigree-svg-wrapper svg { min-width: 620px; }
-  .pedigree-svg-wrapper::after { content: '⇆'; position: sticky; right: 6px; align-self: flex-start; color: #0F766E; font-size: 0.8rem; opacity: 0.7; }
+  .pedigree-svg-wrapper::after { content: '⇆'; position: sticky; right: 6px; align-self: flex-start; color: #5B5FEF; font-size: 0.8rem; opacity: 0.7; }
 }
 
 .gc-ai-use { display: flex; gap: 8px; align-items: flex-start; font-size: 0.86rem; font-weight: 600; margin-bottom: 8px; cursor: pointer; }
 .gc-ai-use input { margin-top: 3px; width: 18px; height: 18px; }
 
 /* "Where to go" — NFZ genetic clinics */
-.gc-clinics { margin-top: 18px; padding: 16px 18px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 14px; background: #F8F9F7; }
+.gc-clinics { margin-top: 18px; padding: 16px 18px; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 14px; background: #F8F9FC; }
 .gc-clinics h4 { margin: 0 0 6px; }
 .gc-clinics-lead { margin: 0 0 10px; font-size: 0.9rem; line-height: 1.5; }
 #gc-clinics-panel { margin-top: 12px; }
 #gc-clinics-panel select { max-width: 320px; }
 .gc-clinics-list ul { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
-.gc-clinics-list li { padding: 10px 12px; background: #fff; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 10px; font-size: 0.88rem; line-height: 1.5; }
-.gc-clinic-kids { font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; background: #E1E6E2; color: #2B3431; }
+.gc-clinics-list li { padding: 10px 12px; background: #fff; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 10px; font-size: 0.88rem; line-height: 1.5; }
+.gc-clinic-kids { font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; background: #E8E9F2; color: #2E3245; }
 .gc-clinics-src { display: block; color: var(--text-muted, #6b7280); font-size: 0.78rem; }
 
 .gc-ev-ok { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #dcfce7; color: #14532d; font-size: 0.86rem; font-weight: 600; }
 
 .gc-clinics-note { font-size: 0.8rem; color: var(--text-muted, #6b7280); margin: 10px 0 0; line-height: 1.45; }
 .gc-clinic-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
-.gc-clinic-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 999px; text-decoration: none; font-weight: 600; }
+.gc-clinic-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 999px; text-decoration: none; font-weight: 600; }
 
 /* own (uploaded) cases: the decorative 3D locus map is not shown above the report — its data are in Level 3 */
 body.gc-own-case .mydna-anatomy-col { display: none !important; }
@@ -813,8 +813,8 @@ body.gc-own-case .mydna-bento-stage { grid-template-columns: 1fr !important; }
 }
 
 /* report record (metryczka) */
-.gc-meta { margin-top: 14px; border-top: 1px solid var(--border-subtle, #E1E6E2); padding-top: 10px; font-size: 0.84rem; }
-.gc-meta summary { cursor: pointer; font-weight: 700; color: var(--text-secondary, #3A4541); }
+.gc-meta { margin-top: 14px; border-top: 1px solid var(--border-subtle, #E8E9F2); padding-top: 10px; font-size: 0.84rem; }
+.gc-meta summary { cursor: pointer; font-weight: 700; color: var(--text-secondary, #3F4459); }
 .gc-meta dl { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; gap: 6px 14px; margin: 10px 0 0; }
 .gc-meta dt { color: var(--text-muted, #6b7280); }
 .gc-meta dd { margin: 0; line-height: 1.5; }
@@ -829,11 +829,11 @@ body.mydna-body[data-audience="patient"] .gc-clin-only { display: none !importan
 .gc-cp-list li { font-size: .92rem; line-height: 1.55; color: var(--text-secondary); }
 .gc-cp-list li span { display: block; }
 .gc-cp-basis { display: block; margin-top: 2px; font-size: .78rem; color: var(--text-muted); }
-.gc-cp-src { color: #0B5A54; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.gc-cp-src { color: #4338CA; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .gc-cp-lab span { color: var(--gc-ink); font-weight: 600; }
 .gc-pubs-tabs { flex-wrap: wrap; margin: 6px 0 12px; }
 .gc-pubs-note { font-size: .82rem; color: var(--text-muted); margin: 6px 0; }
-.gc-pubs-note a { color: #0B5A54; font-weight: 600; }
+.gc-pubs-note a { color: #4338CA; font-weight: 600; }
 .gc-pubs-ol { margin: 8px 0 0 20px; display: flex; flex-direction: column; gap: 12px; }
 .gc-pub-title { font-weight: 600; color: var(--gc-ink); line-height: 1.4; text-decoration: none; }
 .gc-pub-title:hover { text-decoration: underline; }
@@ -868,17 +868,17 @@ body.mydna-body #results-workspace > [hidden], body.mydna-body #results-workspac
   margin: 0 0 16px; padding: 8px;
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: saturate(160%) blur(12px); -webkit-backdrop-filter: saturate(160%) blur(12px);
-  border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 14px;
-  box-shadow: 0 6px 18px rgba(20, 30, 28, 0.06);
+  border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(30, 34, 53, 0.06);
 }
 .gc-section-nav::-webkit-scrollbar { display: none; }
 .gc-section-nav a {
   flex: 0 0 auto; padding: 6px 12px; border-radius: 999px;
-  font-size: 0.8rem; font-weight: 600; color: var(--text-muted, #56615D); text-decoration: none; white-space: nowrap;
+  font-size: 0.8rem; font-weight: 600; color: var(--text-muted, #6B7085); text-decoration: none; white-space: nowrap;
 }
-.gc-section-nav a:hover { background: #E9F4F1; color: #115E59; }
-.gc-section-nav a.active { background: #0F766E; color: #fff; }
-.gc-section-nav a:focus-visible { outline: 2px solid #0F766E; outline-offset: 2px; }
+.gc-section-nav a:hover { background: #F0F1FE; color: #4F46E5; }
+.gc-section-nav a.active { background: #5B5FEF; color: #fff; }
+.gc-section-nav a:focus-visible { outline: 2px solid #5B5FEF; outline-offset: 2px; }
 /* sections the list jumps to land below the top bar and the list */
 body.mydna-body:not([data-audience="patient"]) #results-workspace > * { scroll-margin-top: 140px; }
 body.mydna-body #overview-pedestal-section { scroll-margin-top: 92px; }
@@ -889,9 +889,9 @@ body.mydna-body #overview-pedestal-section { scroll-margin-top: 92px; }
 
 .gc-patient-divider {
   display: flex; align-items: center; gap: 12px; margin: 28px 0 16px;
-  font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted, #56615D);
+  font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted, #6B7085);
 }
-.gc-patient-divider::before, .gc-patient-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle, #E1E6E2); }
+.gc-patient-divider::before, .gc-patient-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle, #E8E9F2); }
 .gc-patient-divider:empty { display: none; }
 
 @media (max-width: 700px) {
@@ -933,33 +933,33 @@ body.mydna-body .audience-bar .badge[hidden] { display: none !important; }
   margin: 0 0 18px; padding: 10px 12px 8px;
   background: rgba(255, 255, 255, 0.95);
   backdrop-filter: saturate(160%) blur(12px); -webkit-backdrop-filter: saturate(160%) blur(12px);
-  border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(20, 30, 28, 0.07);
+  border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(30, 34, 53, 0.07);
 }
 .gc-ct-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .gc-ct-case {
   flex: 0 1 auto; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.78rem; font-weight: 700;
-  color: #17211F; background: #E9F4F1; border-radius: 10px; padding: 6px 10px;
+  color: #1E2235; background: #F0F1FE; border-radius: 10px; padding: 6px 10px;
 }
 .gc-ct-tabs { flex: 1 1 auto; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .gc-ct-tabs::-webkit-scrollbar { display: none; }
 .gc-ct-tabs button {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px;
   border: 0; background: transparent; cursor: pointer; white-space: nowrap;
-  padding: 8px 14px; border-radius: 999px; font: inherit; font-size: 0.88rem; font-weight: 600; color: #4A5551;
+  padding: 8px 14px; border-radius: 999px; font: inherit; font-size: 0.88rem; font-weight: 600; color: #4B5066;
 }
-.gc-ct-tabs button:hover { background: #E9F4F1; color: #134E4A; }
-.gc-ct-tabs button.active { background: #0F766E; color: #fff; box-shadow: 0 4px 12px rgba(15, 118, 110, 0.28); }
-.gc-ct-tabs button:focus-visible { outline: 2px solid #0F766E; outline-offset: 2px; }
+.gc-ct-tabs button:hover { background: #F0F1FE; color: #3730A3; }
+.gc-ct-tabs button.active { background: #5B5FEF; color: #fff; box-shadow: 0 4px 12px rgba(91, 95, 239, 0.28); }
+.gc-ct-tabs button:focus-visible { outline: 2px solid #5B5FEF; outline-offset: 2px; }
 .gc-ct-num {
   display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
-  font-size: 0.72rem; font-weight: 700; background: rgba(20, 30, 28, 0.07);
+  font-size: 0.72rem; font-weight: 700; background: rgba(30, 34, 53, 0.07);
 }
 .gc-ct-tabs button.active .gc-ct-num { background: rgba(255, 255, 255, 0.25); }
 .gc-ct-actions { flex: 0 0 auto; display: flex; gap: 6px; }
 .gc-ct-actions .btn-outline-pill { padding: 6px 12px !important; font-size: 0.78rem !important; }
-.gc-ct-hint { margin: 6px 4px 0; font-size: 0.82rem; color: var(--text-muted, #56615D); }
+.gc-ct-hint { margin: 6px 4px 0; font-size: 0.82rem; color: var(--text-muted, #6B7085); }
 
 @media screen {
   body.gc-tabbed:not([data-gc-tab="result"]) [data-gc-tab="result"],
@@ -1008,28 +1008,28 @@ body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-work
 .gc-pubs-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 6px; }
 .gc-pubs-input { flex: 1 1 320px; display: flex; }
 .gc-pubs-input input {
-  width: 100%; padding: 10px 14px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 12px;
+  width: 100%; padding: 10px 14px; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 12px;
   font: inherit; font-size: 0.9rem; background: #fff;
 }
-.gc-pubs-input input:focus { outline: 2px solid #0F766E; outline-offset: 1px; }
-.gc-pubs-scope { flex-basis: 100%; font-size: 0.8rem; color: var(--text-muted, #56615D); display: flex; align-items: center; gap: 6px; }
-.gc-pubs-privacy { margin: 0 0 12px; font-size: 0.76rem; color: var(--text-muted, #56615D); }
+.gc-pubs-input input:focus { outline: 2px solid #5B5FEF; outline-offset: 1px; }
+.gc-pubs-scope { flex-basis: 100%; font-size: 0.8rem; color: var(--text-muted, #6B7085); display: flex; align-items: center; gap: 6px; }
+.gc-pubs-privacy { margin: 0 0 12px; font-size: 0.76rem; color: var(--text-muted, #6B7085); }
 .gc-pubs-privacy.is-warn { color: #B42318; font-weight: 600; }
 .gc-pubs-tabs { flex-wrap: wrap; }
-.gc-pubs-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 4px; font-size: 0.8rem; color: var(--text-muted, #56615D); }
+.gc-pubs-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 4px; font-size: 0.8rem; color: var(--text-muted, #6B7085); }
 .gc-pubs-sort[hidden] { display: none; }
 .gc-sort-btn {
-  border: 1px solid var(--border-subtle, #E1E6E2); background: #fff; border-radius: 999px; padding: 4px 11px;
-  font: inherit; font-size: 0.78rem; font-weight: 600; color: #4A5551; cursor: pointer;
+  border: 1px solid var(--border-subtle, #E8E9F2); background: #fff; border-radius: 999px; padding: 4px 11px;
+  font: inherit; font-size: 0.78rem; font-weight: 600; color: #4B5066; cursor: pointer;
 }
-.gc-sort-btn.active { border-color: #0F766E; background: #E9F4F1; color: #115E59; }
+.gc-sort-btn.active { border-color: #5B5FEF; background: #F0F1FE; color: #4F46E5; }
 .gc-pub-meta .gc-pub-type {
   display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px;
   background: #EEF4FF; color: #1D4ED8; font-size: 0.72rem; font-weight: 700;
 }
 .gc-pub-abs { margin-top: 4px; }
-.gc-pub-abs summary { cursor: pointer; font-size: 0.78rem; font-weight: 600; color: #0F766E; }
-.gc-pub-abs-body { white-space: pre-wrap; font-size: 0.82rem; line-height: 1.55; color: #2B3044; background: #F6F8F6; border-radius: 10px; padding: 10px 12px; margin-top: 6px; max-height: 360px; overflow: auto; }
+.gc-pub-abs summary { cursor: pointer; font-size: 0.78rem; font-weight: 600; color: #5B5FEF; }
+.gc-pub-abs-body { white-space: pre-wrap; font-size: 0.82rem; line-height: 1.55; color: #2B3044; background: #F6F7FB; border-radius: 10px; padding: 10px 12px; margin-top: 6px; max-height: 360px; overflow: auto; }
 @media (max-width: 1280px) {
   .gc-ct-actions .btn-outline-pill span { display: none; }
 }
@@ -1045,26 +1045,26 @@ body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-work
    v8 — "kliniczny turkus": calmer palette (sea teal on warm white), softer shadows, fewer glows
    ===================================================================== */
 :root {
-  --brand-gradient: linear-gradient(135deg, #0F766E 0%, #0E7490 100%);
-  --brand-gradient-soft: linear-gradient(135deg, rgba(15, 118, 110, 0.06) 0%, rgba(14, 116, 144, 0.06) 100%);
-  --shadow-card: 0 1px 2px rgba(20, 30, 28, 0.04), 0 6px 18px -10px rgba(20, 30, 28, 0.10);
-  --shadow-card-hover: 0 14px 34px -18px rgba(19, 78, 74, 0.22);
-  --shadow-frame: 0 1px 2px rgba(20, 30, 28, 0.04), 0 16px 40px -24px rgba(19, 78, 74, 0.16);
-  --shadow-pill: 0 6px 16px -8px rgba(15, 118, 110, 0.45);
+  --brand-gradient: linear-gradient(135deg, #5B5FEF 0%, #7A6FF0 100%);
+  --brand-gradient-soft: linear-gradient(135deg, rgba(91, 95, 239, 0.06) 0%, rgba(122, 111, 240, 0.06) 100%);
+  --shadow-card: 0 1px 2px rgba(30, 34, 53, 0.04), 0 6px 18px -10px rgba(30, 34, 53, 0.10);
+  --shadow-card-hover: 0 14px 34px -18px rgba(55, 48, 163, 0.22);
+  --shadow-frame: 0 1px 2px rgba(30, 34, 53, 0.04), 0 16px 40px -24px rgba(55, 48, 163, 0.16);
+  --shadow-pill: 0 6px 16px -8px rgba(91, 95, 239, 0.45);
   --gc-warn: #C2410C;
 }
-.gc-ct-tabs button.active { box-shadow: 0 3px 10px rgba(15, 118, 110, 0.25); }
-body.mydna-body ::selection { background: #CDEBE5; color: #134E4A; }
+.gc-ct-tabs button.active { box-shadow: 0 3px 10px rgba(91, 95, 239, 0.25); }
+body.mydna-body ::selection { background: #E2E4FE; color: #3730A3; }
 /* Publications: filters */
-.gc-pubs-filters { margin: 8px 0 6px; padding: 10px 12px; background: #F5F7F5; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 12px; }
-.gc-pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.8rem; color: var(--text-muted, #56615D); }
+.gc-pubs-filters { margin: 8px 0 6px; padding: 10px 12px; background: #F5F6FA; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 12px; }
+.gc-pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.8rem; color: var(--text-muted, #6B7085); }
 .gc-pf-row + .gc-pf-row { margin-top: 8px; }
 .gc-pf-label { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .gc-pf-year { display: inline-flex; align-items: center; gap: 4px; }
-.gc-pf-year input { width: 78px; padding: 4px 8px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 8px; font: inherit; background: #fff; }
-.gc-pubs-filters select { padding: 4px 8px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 8px; font: inherit; font-weight: 500; background: #fff; }
+.gc-pf-year input { width: 78px; padding: 4px 8px; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 8px; font: inherit; background: #fff; }
+.gc-pubs-filters select { padding: 4px 8px; border: 1px solid var(--border-subtle, #E8E9F2); border-radius: 8px; font: inherit; font-weight: 500; background: #fff; }
 .gc-pf-check { display: inline-flex; align-items: center; gap: 6px; }
-.gc-pf-note { margin: 8px 0 0; font-size: 0.72rem; color: var(--text-muted, #56615D); }
+.gc-pf-note { margin: 8px 0 0; font-size: 0.72rem; color: var(--text-muted, #6B7085); }
 .gc-pubs-filters [hidden] { display: none !important; }
 /* phones: the sticky tab bar stays small (tabs + compact actions on one scrolling row, no hint) */
 @media (max-width: 760px) {
@@ -1074,3 +1074,79 @@ body.mydna-body ::selection { background: #CDEBE5; color: #134E4A; }
   .gc-ct-actions { order: 1; gap: 4px; }
   .gc-ct-actions .btn-outline-pill { padding: 5px 8px !important; }
 }
+
+/* =====================================================================
+   v9 — dashboard panel look: periwinkle accent, light canvas, light top bar,
+   flat white cards, the case tabs as a left sidebar with icons (wide screens)
+   ===================================================================== */
+:root {
+  --gc-accent: #5B5FEF; --gc-accent-2: #4F46E5; --gc-accent-tint: #EEF0FE; --gc-mint: #5ED6BE;
+  --bg-outer: #F3F4F9; --bg-canvas: #F3F4F9; --border-subtle: #E8E9F2; --border-hairline: #ECEDF4;
+  --shadow-card: 0 1px 2px rgba(30, 34, 53, 0.03);
+  --shadow-frame: 0 1px 2px rgba(30, 34, 53, 0.03);
+  --radius-card: 18px;
+}
+body.mydna-body { background: #F3F4F9; }
+.gc-ct-ico { flex: 0 0 auto; }
+.gc-ct-case small { display: block; font-family: var(--font-sans); font-size: 0.66rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.gc-ct-tabs button.active { box-shadow: none; }
+
+/* light top bar */
+body.mydna-body .mydna-utility-bar {
+  background: rgba(255, 255, 255, 0.94); border: 1px solid #E8E9F2;
+  box-shadow: 0 1px 2px rgba(30, 34, 53, 0.04), 0 10px 30px -22px rgba(30, 34, 53, 0.25);
+  color: #1E2235;
+}
+body.mydna-body .gc-nav-logo { color: #1E2235; }
+body.mydna-body .mydna-back-lp-pill { color: #4B5066; background: #F3F4F9; border-color: #E8E9F2; }
+body.mydna-body .mydna-back-lp-pill:hover { background: #EEF0FE; color: #4F46E5; border-color: #D0D2FC; }
+body.mydna-body .gc-breadcrumbs { color: #9297AB; }
+body.mydna-body .gc-bc-active { color: #1E2235; }
+body.mydna-body .mydna-case-chip { color: #3F4459; background: #F3F4F9; border-color: #E8E9F2; }
+body.mydna-body .mydna-case-chip:hover { background: #EEF0FE; color: #4F46E5; }
+body.mydna-body .mydna-case-chip.active { background: #EEF0FE; color: #4F46E5; border-color: #D0D2FC; }
+body.mydna-body .mydna-utility-bar .lang-switch { background: #F3F4F9; border-color: #E8E9F2; }
+body.mydna-body .mydna-utility-bar .lang-btn { color: #6B7085; }
+body.mydna-body .mydna-utility-bar .lang-btn.active { background: #5B5FEF; color: #FFFFFF; }
+body.mydna-body .gc-feedback-btn:hover { color: #92400E; }
+
+/* flat cards and buttons */
+body.mydna-body .btn-accent-pill { background: #5B5FEF; box-shadow: 0 6px 16px -10px rgba(91, 95, 239, 0.7); }
+body.mydna-body .btn-accent-pill:hover { background: #4F46E5; box-shadow: 0 8px 20px -10px rgba(91, 95, 239, 0.8); }
+body.mydna-body .bento-card, body.mydna-body .gc-integrity-card, body.mydna-body .patient-report-card,
+body.mydna-body .studio-card, body.mydna-body .mydna-glass-screen { box-shadow: 0 1px 2px rgba(30, 34, 53, 0.03); border-color: #E8E9F2; }
+body.mydna-body .mydna-glass-bezel { background: transparent; box-shadow: none; border: 0; padding: 0; }
+
+/* sidebar (wide screens) */
+@media (min-width: 1100px) {
+  body.mydna-body.gc-tabbed main#main { display: grid; grid-template-columns: 236px minmax(0, 1fr); column-gap: 22px; align-items: start; }
+  body.mydna-body.gc-tabbed main#main > * { grid-column: 2; min-width: 0; }
+  body.mydna-body.gc-tabbed main#main > #gc-case-tabs {
+    grid-column: 1; grid-row: 1 / span 40; align-self: start;
+    position: sticky; top: 92px; max-height: calc(100vh - 108px); overflow: auto;
+    margin: 0; padding: 16px 12px; border-radius: 20px; background: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(30, 34, 53, 0.03);
+  }
+  body.gc-tabbed .gc-ct-row { flex-direction: column; align-items: stretch; gap: 14px; }
+  body.gc-tabbed .gc-ct-case { display: block; max-width: none; white-space: normal; word-break: break-word; background: #F6F7FB; padding: 10px 12px; border-radius: 12px; }
+  body.gc-tabbed .gc-ct-tabs { flex-direction: column; overflow: visible; gap: 2px; }
+  body.gc-tabbed .gc-ct-tabs button { justify-content: flex-start; gap: 11px; padding: 10px 12px; border-radius: 12px; font-size: 0.9rem; color: #4B5066; white-space: normal; text-align: left; }
+  body.gc-tabbed .gc-ct-tabs button:hover { background: #F3F4F9; color: #1E2235; }
+  body.gc-tabbed .gc-ct-tabs button.active { background: #EEF0FE; color: #4F46E5; }
+  body.gc-tabbed .gc-ct-tabs button.active .gc-ct-ico { color: #5B5FEF; }
+  body.gc-tabbed .gc-ct-num { display: none; }
+  body.gc-tabbed .gc-ct-actions { flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid #ECEDF4; }
+  body.gc-tabbed .gc-ct-actions .btn-outline-pill { justify-content: flex-start; width: 100%; padding: 8px 12px !important; font-size: 0.8rem !important; }
+  body.gc-tabbed .gc-ct-actions .btn-outline-pill span { display: inline !important; }
+  body.gc-tabbed .gc-ct-hint { margin: 12px 4px 0; padding-top: 12px; border-top: 1px solid #ECEDF4; font-size: 0.78rem; line-height: 1.5; }
+  body.mydna-body.gc-tabbed .diagnostic-table thead th { top: 84px; }
+  body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-workspace > * { scroll-margin-top: 100px; }
+}
+/* light top bar: case menu, test badge, feedback */
+body.mydna-body .gc-case-menu > summary { color: #1E2235; background: #F3F4F9; border-color: #E8E9F2; }
+body.mydna-body .gc-case-menu > summary:hover, body.mydna-body .gc-case-menu[open] > summary { background: #EEF0FE; }
+body.mydna-body .gc-case-menu-k { color: #9297AB; }
+body.mydna-body .gc-test-badge { color: #92400E; background: #FEF3C7; border-color: #FDE68A; }
+body.mydna-body .gc-feedback-btn { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
+body.mydna-body .gc-feedback-btn:hover { background: #FEF3C7; color: #78350F; }
+@media (max-width: 760px) { .gc-ct-tabs .gc-ct-ico { display: none; } }

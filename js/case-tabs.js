@@ -20,6 +20,16 @@ function actionButtons() {
   return actions;
 }
 
+const ICON = {
+  result: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 3h6v3H9z"/><path d="m9 14 2 2 4-4"/>',
+  family: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20c0-3.2 2.6-5 5.5-5s5.5 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2.6.2 4.3 2 4.3 4.9"/>',
+  plan: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5"/>',
+  lit: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 7h6"/>',
+  patient: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c0-3.8 3.4-5.8 7.5-5.8s7.5 2 7.5 5.8"/>',
+  details: '<path d="M8 3c0 5 8 6.5 8 11.5 0 3-1.5 4.8-1.5 6.5M16 3c0 5-8 6.5-8 11.5 0 3 1.5 4.8 1.5 6.5"/><path d="M9 7h6M9 17h6"/>',
+};
+const icon = (id) => `<svg class="gc-ct-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[id] || ''}</svg>`;
+
 const tabOf = (el) => el?.closest?.('[data-gc-tab]')?.dataset.gcTab || null;
 const isOn = () => document.body.classList.contains('gc-tabbed');
 
@@ -59,8 +69,8 @@ export function renderCaseTabs(app) {
   const label = [v.gene, v.hgvs_c].filter(Boolean).join(' ') || (en ? c.title?.en : c.title?.pl) || '';
   nav.setAttribute('aria-label', en ? 'Parts of the report' : 'Części raportu');
   nav.innerHTML = `<div class="gc-ct-row">
-      <span class="gc-ct-case" title="${escAttr(en ? c.title?.en : c.title?.pl)}">${escHtml(label)}</span>
-      <div class="gc-ct-tabs" role="tablist">${avail.map((t, i) => `<button type="button" role="tab" id="gc-ct-${t.id}" data-tab="${t.id}" aria-selected="false"><span class="gc-ct-num">${i + 1}</span>${en ? t.en : t.pl}</button>`).join('')}</div>
+      <span class="gc-ct-case" title="${escAttr(en ? c.title?.en : c.title?.pl)}"><small>${en ? 'Case' : 'Przypadek'}</small>${escHtml(label)}</span>
+      <div class="gc-ct-tabs" role="tablist">${avail.map((t, i) => `<button type="button" role="tab" id="gc-ct-${t.id}" data-tab="${t.id}" aria-selected="false"><span class="gc-ct-num">${i + 1}</span>${icon(t.id)}<span class="gc-ct-lbl">${en ? t.en : t.pl}</span></button>`).join('')}</div>
       <div class="gc-ct-actions"></div>
     </div>
     <p class="gc-ct-hint" aria-live="polite"></p>`;
