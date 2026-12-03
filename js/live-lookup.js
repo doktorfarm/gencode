@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030759';
-import { toEn } from './report-en.js?v=202612030759';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030818';
+import { toEn } from './report-en.js?v=202612030818';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -912,7 +912,7 @@ function addRelatives(c, sc, live) {
     },
     AR_AFFECTED: {
       sibs: ['25% chorzy, 50% nosiciele (gdy rodzice są nosicielami)', '25% affected, 50% carriers (if both parents carry it)', `Badanie celowane ${what} — rodzeństwo z objawami w pierwszej kolejności`, 'Targeted testing — symptomatic siblings first'],
-      kids: ['Nosiciele (zwykle zdrowi), chyba że partner też jest nosicielem', 'Carriers (usually healthy) unless the partner is also a carrier', 'Badanie nosicielstwa u partnera przy planowaniu rodziny', 'Partner carrier testing for family planning']
+      kids: ['Nosiciele (zwykle zdrowi), chyba że partner też jest nosicielem', 'Carriers (usually healthy) unless the partner is also a carrier', 'Badanie nosicielstwa u partnera przy planowaniu rodziny; u dzieci nosicielstwa nie bada się do pełnoletności', 'Partner carrier testing for family planning; children are not tested for carrier status until adulthood']
     },
     VUS: {
       sibs: ['Nie dotyczy — wariant o niepewnym znaczeniu nie służy do oceny ryzyka', 'Not applicable — a variant of uncertain significance is not used to estimate risk',
@@ -921,8 +921,8 @@ function addRelatives(c, sc, live) {
         'Bez badań predykcyjnych w kierunku tego wariantu; ocena kliniczna wg zaleceń lekarza', 'No predictive testing for this variant; clinical assessment as advised by the doctor']
     },
     AR_CARRIER: {
-      sibs: ['50% nosiciele', '50% carriers', `Badanie nosicielstwa ${what} (opcjonalnie, przy planowaniu rodziny)`, 'Carrier testing (optional, for family planning)'],
-      kids: ['50% nosiciele; choroba tylko gdy partner też jest nosicielem', '50% carriers; disease only if the partner is also a carrier', 'Badanie nosicielstwa u partnera', 'Partner carrier testing']
+      sibs: ['50% nosiciele', '50% carriers', `Badanie nosicielstwa ${what} (opcjonalnie, u dorosłych, przy planowaniu rodziny)`, 'Carrier testing (optional, adults, for family planning)'],
+      kids: ['50% nosiciele; choroba tylko gdy partner też jest nosicielem', '50% carriers; disease only if the partner is also a carrier', 'Badanie nosicielstwa u partnera; u dzieci nosicielstwa nie bada się do pełnoletności', 'Partner carrier testing; children are not tested for carrier status until adulthood']
     }
   }[sc];
   if (sc === 'VUS' && p.phenotype === 'affected') {

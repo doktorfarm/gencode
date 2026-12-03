@@ -820,3 +820,22 @@ body.gc-own-case .mydna-bento-stage { grid-template-columns: 1fr !important; }
 .gc-meta dd { margin: 0; line-height: 1.5; }
 .gc-meta-ok { color: #15803d; font-weight: 700; } .gc-meta-bad { color: #b91c1c; font-weight: 700; } .gc-meta-na { color: #9ca3af; font-weight: 700; }
 @media (max-width: 700px) { .gc-meta dl { grid-template-columns: 1fr; } .gc-meta dt { margin-top: 6px; } }
+
+/* Clinician panels: follow-up plan + PubMed publications (hidden for the patient) */
+body[data-role="patient"] .gc-clin-only,
+body.mydna-body[data-audience="patient"] .gc-clin-only { display: none !important; }
+.gc-clin-only[hidden] { display: none !important; }
+.gc-cp-list { margin: 8px 0 12px 20px; display: flex; flex-direction: column; gap: 10px; }
+.gc-cp-list li { font-size: .92rem; line-height: 1.55; color: var(--text-secondary); }
+.gc-cp-list li span { display: block; }
+.gc-cp-basis { display: block; margin-top: 2px; font-size: .78rem; color: var(--text-muted); }
+.gc-cp-src { color: #4B23D9; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.gc-cp-lab span { color: var(--gc-ink); font-weight: 600; }
+.gc-pubs-tabs { flex-wrap: wrap; margin: 6px 0 12px; }
+.gc-pubs-note { font-size: .82rem; color: var(--text-muted); margin: 6px 0; }
+.gc-pubs-note a { color: #4B23D9; font-weight: 600; }
+.gc-pubs-ol { margin: 8px 0 0 20px; display: flex; flex-direction: column; gap: 12px; }
+.gc-pub-title { font-weight: 600; color: var(--gc-ink); line-height: 1.4; text-decoration: none; }
+.gc-pub-title:hover { text-decoration: underline; }
+.gc-pub-meta { font-size: .8rem; color: var(--text-muted); margin-top: 2px; }
+.gc-pub-type { color: #047857; font-weight: 600; }

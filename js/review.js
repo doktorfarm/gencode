@@ -5,9 +5,9 @@
  * No file, no personal data fields; the lines go through the personal-data removal again.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030759';
-import { proxyState } from './live-lookup.js?v=202612030759';
-import { redactPersonalData } from './file-intake.js?v=202612030759';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030818';
+import { proxyState } from './live-lookup.js?v=202612030818';
+import { redactPersonalData } from './file-intake.js?v=202612030818';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');

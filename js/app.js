@@ -9,21 +9,22 @@
  * - Clearly separates Observed Findings vs. Inferred Interpretations, Pathogenicity vs. Diagnosis, and Uncertainty
  */
 
-import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612030759';
-import { renderPedigreeSVG } from './pedigree.js?v=202612030759';
-import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612030759';
+import { CASES_DATA, DEFAULT_CASE_ID } from '../data/cases.js?v=202612030818';
+import { renderPedigreeSVG } from './pedigree.js?v=202612030818';
+import { analyzeClinicalCase, analyzeOfflineGeneralGenetics, ensureIntegrity, completeFromOffline, aiProxyEnabled, aiRemaining, AiProxyError, translateCaseToEnglish, collectUntranslated } from './analyzer.js?v=202612030818';
 const AI_CODE_KEY = 'gencode_ai_code_v1';
-import { installRoles } from './roles.js?v=202612030759';
-import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612030759';
-import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612030759';
-import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612030759';
-import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612030759';
-import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612030759';
-import { requestReview, reviewAvailable } from './review.js?v=202612030759';
-import { redactImage } from './image-redact.js?v=202612030759';
-import { UI_TRANSLATIONS } from './ui-text.js?v=202612030759';
-import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612030759';
-import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612030759';
+import { installRoles } from './roles.js?v=202612030818';
+import { sanitizeUntrustedCase, escapeHtml } from './sanitize.js?v=202612030818';
+import { toEnWhole as toEn, startEnglishPass } from './report-en.js?v=202612030818';
+import { renderClinicPlan, resetPubs, loadPubs } from './clinician-panels.js?v=202612030818';
+import { initClinics as initClinicsUI, renderClinics as renderClinicsUI } from './clinics-ui.js?v=202612030818';
+import { liveLookup, applyLiveData, ensurePatientCard } from './live-lookup.js?v=202612030818';
+import { readCaseFile, redactPersonalData } from './file-intake.js?v=202612030818';
+import { requestReview, reviewAvailable } from './review.js?v=202612030818';
+import { redactImage } from './image-redact.js?v=202612030818';
+import { UI_TRANSLATIONS } from './ui-text.js?v=202612030818';
+import { telemetryDefaults as telemetryDefaultsFn, renderDashboardTelemetry as renderDashboardTelemetryFn } from './overview.js?v=202612030818';
+import { renderEvidenceSummary as renderEvidenceSummaryFn } from './evidence-card.js?v=202612030818';
 
 const LANG_STORAGE_KEY = 'gencode_lang_v1';
 // release tag of this app build (the ?v= of app.js) — written into each case's "metryczka"
@@ -1032,6 +1033,9 @@ class ClinicalGeneticsWorkspace {
 
     this.renderPatientReport();
     this.renderPatientCard();
+    renderClinicPlan(this);
+    if (this.pubsCaseId !== this.activeCase?.id || !this.pubsTab) { this.pubsCaseId = this.activeCase?.id; resetPubs(this); }
+    else { resetPubs(this); loadPubs(this, this.pubsTab); } // language switch: same case, same tab
     this.renderPedigree();
     if (this.selectedMemberId) {
       this.selectPedigreeMember(this.selectedMemberId);
