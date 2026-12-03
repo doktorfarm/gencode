@@ -54,8 +54,8 @@ describe('PubMed', () => {
   });
   test('zapytania dla zakładek', () => {
     const t = { gene: 'PTEN', disease: 'Cowden syndrome' };
-    assert.equal(pubQuery('cited', t), '("Cowden syndrome"[tiab] OR (PTEN[tiab] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab])))');
-    assert.match(pubQuery('cited', { gene: 'PTEN', disease: '' }), /^\(PTEN\[tiab\] AND \(germline/);
+    assert.equal(pubQuery('cited', t), '("Cowden syndrome"[tiab] OR (PTEN[ti] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab])))');
+    assert.match(pubQuery('cited', { gene: 'PTEN', disease: '' }), /^\(PTEN\[ti\] AND \(germline/);
     assert.match(pubQuery('newest', t), /hasabstract$/);
     assert.match(pubQuery('treatment', t, 2026), /"2016"\[dp\] : "3000"\[dp\]/);
     assert.match(pubQuery('guidelines', t), /practice guideline\[pt\].*GeneReviews\[book\]/);

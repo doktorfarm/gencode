@@ -15,7 +15,7 @@ export const PUB_TABS = ['newest', 'cited', 'treatment', 'guidelines'];
 export function pubQuery(tab, { gene, disease }, year = new Date().getFullYear()) {
   if (!gene && !disease) return '';
   // a gene name alone also finds tumour (somatic) biology — keep the gene to its hereditary context
-  const g = gene && `(${gene}[tiab] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab]))`;
+  const g = gene && `(${gene}[ti] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab]))`;
   const d = disease && `"${disease}"[tiab]`;
   const core = g && d ? `(${d} OR ${g})` : g || d;
   if (tab === 'newest') return `${core} AND hasabstract`;
