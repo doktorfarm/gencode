@@ -13,8 +13,8 @@
  * "not found" — nothing is guessed. ACMG classification is NOT computed here.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030059';
-import { toEn } from './report-en.js?v=202612030059';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030742';
+import { toEn } from './report-en.js?v=202612030742';
 
 const ENS38 = 'https://rest.ensembl.org';
 const ENS37 = 'https://grch37.rest.ensembl.org';
@@ -1316,6 +1316,14 @@ function refreshReportTexts(c, live, geneBefore) {
         if (c[k]) c[k] = deepReplace(c[k], 'Gen / Locus', label);
       }
       c.variant.gene = label;
+    }
+  }
+  // the observation drops genome builds the AI may invent; when the report itself states it (not inferred), put it back
+  if (live.kind === 'cnv' && live.assembly && !live.assemblyInferred) {
+    const obs = c.integrityAndProvenance?.observedFinding;
+    if (obs?.pl && !/GRCh3[78]|hg19|hg38/i.test(obs.pl)) {
+      obs.pl = /położenie: /.test(obs.pl) ? obs.pl.replace(/(położenie: [^;]*?)(?=;|\.?$)/, `$1 [${live.assembly}, wg wyniku]`) : `${obs.pl.replace(/\.?$/, '.')} Genom referencyjny (wg wyniku): ${live.assembly}.`;
+      if (obs.en && !/GRCh3[78]|hg19|hg38/i.test(obs.en)) obs.en = /position: /.test(obs.en) ? obs.en.replace(/(position: [^;]*?)(?=;|\.?$)/, `$1 [${live.assembly}, per report]`) : `${obs.en.replace(/\.?$/, '.')} Reference genome (per report): ${live.assembly}.`;
     }
   }
   const checked = live.kind === 'small' || live.kind === 'cnv';

@@ -1,8 +1,8 @@
 /**
  * GenCode® — kafelki przeglądu nad raportem (wariant, klasyfikacja, materiał, dziedziczenie, ryzyko, następny krok).
  */
-import { CASES_DATA } from '../data/cases.js?v=202612030059';
-import { toEnWhole as toEn } from './report-en.js?v=202612030059';
+import { CASES_DATA } from '../data/cases.js?v=202612030742';
+import { toEnWhole as toEn } from './report-en.js?v=202612030742';
 
 /**
  * Overview tiles for cases that do not carry their own telemetry (AI-written cases, older saved cases):

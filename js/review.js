@@ -5,9 +5,9 @@
  * No file, no personal data fields; the lines go through the personal-data removal again.
  */
 
-import { OMIM_PROXY_URL } from './ai-config.js?v=202612030059';
-import { proxyState } from './live-lookup.js?v=202612030059';
-import { redactPersonalData } from './file-intake.js?v=202612030059';
+import { OMIM_PROXY_URL } from './ai-config.js?v=202612030742';
+import { proxyState } from './live-lookup.js?v=202612030742';
+import { redactPersonalData } from './file-intake.js?v=202612030742';
 
 const cut = (t, n = 1200) => (typeof t === 'string' ? t.slice(0, n) : t);
 const pl = (x) => (x && typeof x === 'object' ? x.pl || x.en || '' : x || '');
@@ -86,7 +86,7 @@ function buildReport(c) {
       steps: (pr.simpleSteps?.pl || []).slice(0, 6).map((t) => cut(t, 400))
     },
     // "status" is the clinical picture (symptoms), not the genotype; the proband's genotype comes from the laboratory report
-    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), proband: m.proband ? true : undefined, genotype: m.proband ? 'wariant potwierdzony w badaniu (wg wyniku)' : undefined, symptoms: m.phenotype, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 200) }))
+    familyPlan: (c.pedigreeMembers || []).slice(0, 10).map((m) => ({ id: m.id, who: cut(pl(m.name) || m.label, 80), proband: m.proband ? true : undefined, genotype: m.proband ? 'wariant potwierdzony w badaniu (wg wyniku)' : undefined, symptoms: m.phenotype, deceased: m.deceased ? true : undefined, condition: cut(pl(m.condition), 160) || undefined, test: cut(pl(m.testMethod), 200), risk: cut(m.riskByScenario?.pending?.risk, 200) }))
   };
 }
 

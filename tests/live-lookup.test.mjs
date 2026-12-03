@@ -187,6 +187,12 @@ describe('applyLiveData / applyInheritance — scenariusze', () => {
     });
     assert.match(JSON.stringify(c.q2Analysis.cards), /odsłonić chorobę recesywną[^"]*CDC45/);
   });
+  test('CNV: genom referencyjny podany w wyniku wraca do obserwacji (nie wywnioskowany)', () => {
+    const base = offline('Delecja arr[GRCh38] 22q11.21(18912231_21465672)x1, heterozygota.');
+    base.integrityAndProvenance = { observedFinding: { pl: 'Laboratorium opisuje: 22q11.21; położenie: arr 22q11.21(18912231_21465672)x1; zygotyczność/pochodzenie: heterozygota', en: '' } };
+    const c = applyLiveData(base, { kind: 'cnv', checkedAt: '2026-12-01 10:00', assembly: 'GRCh38', assemblyInferred: false, cnv: { chr: '22', start: 18912231, end: 21465672, isDup: false, sizeKb: 2553 }, genes: { GRCh38: ['TBX1'] }, clinvar: { count: 0, rows: [] }, clingen: { genes: {}, regions: [] } });
+    assert.match(c.integrityAndProvenance.observedFinding.pl, /położenie: arr 22q11\.21\(18912231_21465672\)x1 \[GRCh38, wg wyniku\]; zygotyczność/);
+  });
   test('labLines (recenzja): wskazanie, materiał, metoda, klasyfikacja — bez innych linii', async () => {
     const { labLines } = await import(`${ROOT}/js/review.js`);
     const r = labLines('WYNIK\nWskazanie: dziecko 2 lata, tetralogia Fallota.\nMateriał: krew obwodowa. Metoda: mikromacierz SNP.\nWynik: arr 22q11.21x1\nKlasyfikacja: zmiana patogenna.\nUwagi: brak');
