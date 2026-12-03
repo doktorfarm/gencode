@@ -1066,3 +1066,11 @@ body.mydna-body ::selection { background: #CDEBE5; color: #134E4A; }
 .gc-pf-check { display: inline-flex; align-items: center; gap: 6px; }
 .gc-pf-note { margin: 8px 0 0; font-size: 0.72rem; color: var(--text-muted, #56615D); }
 .gc-pubs-filters [hidden] { display: none !important; }
+/* phones: the sticky tab bar stays small (tabs + compact actions on one scrolling row, no hint) */
+@media (max-width: 760px) {
+  .gc-ct-hint { display: none; }
+  .gc-ct-row { flex-wrap: nowrap; }
+  .gc-ct-tabs { order: 0; flex-basis: auto; }
+  .gc-ct-actions { order: 1; gap: 4px; }
+  .gc-ct-actions .btn-outline-pill { padding: 5px 8px !important; }
+}
