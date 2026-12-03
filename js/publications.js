@@ -32,10 +32,38 @@ export const HUMANS_ONLY = 'NOT (animals[mh] NOT humans[mh]) NOT (mice[ti] OR mo
 /** PubMed query for a category ('' when there is nothing to search for), limited to human studies. */
 export function pubQuery(tab, topic, year = new Date().getFullYear(), opts = {}) {
   const q = baseQuery(tab, topic, year, opts);
-  return q ? `${q} ${HUMANS_ONLY}` : '';
+  return q ? `${q}${filterClause(opts.filters, year)} ${HUMANS_ONLY}` : '';
 }
 
-function baseQuery(tab, { gene, disease }, year, { terms = '', scoped = true } = {}) {
+/**
+ * The doctor's filters: { years: 1|5|10 (last N years), from, to (publication years), age: 'child'|'adult'|'aged',
+ * lang: 'eng'|'pol', free: true (free full text) }. Unknown or out-of-range values are ignored.
+ */
+export function normFilters(f = {}, year = new Date().getFullYear()) {
+  const y = (v) => { const n = parseInt(v, 10); return n >= 1900 && n <= year + 1 ? n : null; };
+  let from = y(f.from), to = y(f.to);
+  if ([1, 5, 10].includes(+f.years)) { from = year - +f.years + 1; to = null; }
+  if (from && to && from > to) [from, to] = [to, from];
+  return {
+    from, to,
+    age: ['child', 'adult', 'aged'].includes(f.age) ? f.age : null,
+    lang: ['eng', 'pol'].includes(f.lang) ? f.lang : null,
+    free: Boolean(f.free)
+  };
+}
+
+const AGE = { child: 'child[mh]', adult: 'adult[mh]', aged: 'aged[mh]' };
+function filterClause(f, year) {
+  const n = normFilters(f, year);
+  let out = '';
+  if (n.from || n.to) out += ` AND ("${n.from || 1900}"[dp] : "${n.to || 3000}"[dp])`;
+  if (n.age) out += ` AND ${AGE[n.age]}`;
+  if (n.lang) out += ` AND ${n.lang === 'eng' ? 'english' : 'polish'}[la]`;
+  if (n.free) out += ' AND free full text[sb]';
+  return out;
+}
+
+function baseQuery(tab, { gene, disease }, year, { terms = '', scoped = true, filters } = {}) {
   // a gene name alone also finds tumour (somatic) biology — keep the gene to its hereditary context
   const g = gene && `(${gene}[ti] AND (germline[tiab] OR hereditary[tiab] OR inherited[tiab] OR syndrome[tiab] OR familial[tiab]))`;
   const d = disease && `"${disease}"[tiab]`;
@@ -49,7 +77,11 @@ function baseQuery(tab, { gene, disease }, year, { terms = '', scoped = true } =
   if (tab === 'newest') return `${core} AND hasabstract`;
   if (tab === 'cases') return `${core} AND (case reports[pt])`;
   if (tab === 'reviews') return `${core} AND (review[pt] OR systematic review[pt] OR meta-analysis[pt])`;
-  if (tab === 'treatment') return `${core} AND (therapy[sh] OR treatment[tiab] OR therapeutic[tiab] OR management[tiab] OR surveillance[tiab]) AND ("${year - 10}"[dp] : "3000"[dp])`;
+  if (tab === 'treatment') {
+    // the built-in last-10-years window gives way to the doctor's own year filter
+    const n = normFilters(filters, year);
+    return `${core} AND (therapy[sh] OR treatment[tiab] OR therapeutic[tiab] OR management[tiab] OR surveillance[tiab])${n.from || n.to ? '' : ` AND ("${year - 10}"[dp] : "3000"[dp])`}`;
+  }
   if (tab === 'guidelines') return `${core} AND (guideline[pt] OR practice guideline[pt] OR consensus[ti] OR recommendation*[ti] OR GeneReviews[book])`;
   return core;
 }
@@ -104,8 +136,8 @@ export function shapeSummary(x, cites = {}) {
 const cache = new Map();
 
 /** Publications for one category: { query, total, items, sort }. */
-export async function fetchPublications(tab, topic, { signal, sort, terms = '', scoped = true } = {}) {
-  const query = pubQuery(tab, topic, undefined, { terms, scoped });
+export async function fetchPublications(tab, topic, { signal, sort, terms = '', scoped = true, filters } = {}) {
+  const query = pubQuery(tab, topic, undefined, { terms, scoped, filters });
   sort = PUB_SORTS.includes(sort) ? sort : DEFAULT_SORT[tab] || 'relevance';
   if (!query) return { query: '', total: 0, items: [], sort };
   const key = `${sort}|${query}`;

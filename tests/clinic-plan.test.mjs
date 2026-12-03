@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { clinicPlan, caseTopic, GUIDELINES } from '../js/clinic-plan.js';
-import { pubQuery, shapeSummary, pubmedSearchUrl, cleanTerms, DEFAULT_SORT, PUB_TABS, HUMANS_ONLY } from '../js/publications.js';
+import { pubQuery, shapeSummary, pubmedSearchUrl, cleanTerms, DEFAULT_SORT, PUB_TABS, HUMANS_ONLY, normFilters } from '../js/publications.js';
 
 const base = (sc, extra = {}) => ({ scenario: sc, live: { kind: 'small' }, variant: { gene: 'PTEN' }, scienceAnalysis: { omim: [{ phenotypes: [{ mim: '158350', name: 'Cowden syndrome 1' }] }] }, pedigreeMembers: [{ proband: true, phenotype: 'unknown' }], ...extra });
 const text = (p) => p.items.map((i) => i.pl).join('\n');
@@ -78,6 +78,21 @@ describe('PubMed', () => {
     assert.ok(PUB_TABS.every((k) => DEFAULT_SORT[k]));
     assert.match(pubmedSearchUrl('q', 'date'), /sort=date$/);
     assert.doesNotMatch(pubmedSearchUrl('q', 'cited'), /sort=/);
+  });
+  test('PubMed: filtry rok, wiek, język, darmowy pełny tekst', () => {
+    const t = { gene: 'PTEN', disease: 'Cowden syndrome' };
+    assert.match(pubQuery('newest', t, 2026, { filters: { years: 5 } }), /hasabstract AND \("2022"\[dp\] : "3000"\[dp\]\) NOT \(animals/);
+    assert.match(pubQuery('cases', t, 2026, { filters: { from: 2010, to: 2015 } }), /\("2010"\[dp\] : "2015"\[dp\]\)/);
+    assert.deepEqual([normFilters({ from: 2020, to: 2010 }, 2026).from, normFilters({ from: 2020, to: 2010 }, 2026).to], [2010, 2020]);
+    assert.equal(normFilters({ from: 1500, age: 'x', lang: 'fra' }, 2026).from, null);
+    const q = pubQuery('reviews', t, 2026, { filters: { age: 'child', lang: 'eng', free: true } });
+    assert.match(q, /AND child\[mh\] AND english\[la\] AND free full text\[sb\] NOT/);
+    // the doctor's year filter replaces the built-in 10-year window of "treatment"
+    assert.match(pubQuery('treatment', t, 2026), /"2016"\[dp\]/);
+    const tr = pubQuery('treatment', t, 2026, { filters: { from: 2000 } });
+    assert.doesNotMatch(tr, /"2016"\[dp\]/);
+    assert.match(tr, /\("2000"\[dp\] : "3000"\[dp\]\)/);
+    assert.equal(pubQuery('cited', t, 2026, { filters: {} }), pubQuery('cited', t, 2026));
   });
   test('rekord esummary → wpis listy (bez HTML w tytule, cytowania z iCite)', () => {
     const p = shapeSummary({ uid: '123', title: 'A <i>PTEN</i> study', authors: [{ name: 'Kowalski J' }, { name: 'Nowak A' }], source: 'Genet Med', pubdate: '2024 Jan', pubtype: ['Journal Article', 'Practice Guideline'] }, { 123: 42 });

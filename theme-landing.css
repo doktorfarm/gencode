@@ -1055,3 +1055,14 @@ body.mydna-body.gc-tabbed [data-gc-tab], body.mydna-body.gc-tabbed #results-work
 }
 .gc-ct-tabs button.active { box-shadow: 0 3px 10px rgba(15, 118, 110, 0.25); }
 body.mydna-body ::selection { background: #CDEBE5; color: #134E4A; }
+/* Publications: filters */
+.gc-pubs-filters { margin: 8px 0 6px; padding: 10px 12px; background: #F5F7F5; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 12px; }
+.gc-pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.8rem; color: var(--text-muted, #56615D); }
+.gc-pf-row + .gc-pf-row { margin-top: 8px; }
+.gc-pf-label { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.gc-pf-year { display: inline-flex; align-items: center; gap: 4px; }
+.gc-pf-year input { width: 78px; padding: 4px 8px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 8px; font: inherit; background: #fff; }
+.gc-pubs-filters select { padding: 4px 8px; border: 1px solid var(--border-subtle, #E1E6E2); border-radius: 8px; font: inherit; font-weight: 500; background: #fff; }
+.gc-pf-check { display: inline-flex; align-items: center; gap: 6px; }
+.gc-pf-note { margin: 8px 0 0; font-size: 0.72rem; color: var(--text-muted, #56615D); }
+.gc-pubs-filters [hidden] { display: none !important; }
